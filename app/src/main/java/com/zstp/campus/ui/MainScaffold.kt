@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,8 @@ import com.zstp.campus.ui.common.CdsLiquidTabBar
 import com.zstp.campus.ui.common.CdsTabItem
 import com.zstp.campus.ui.jw.JwLoginDialog
 import com.zstp.campus.ui.jw.JwViewModel
+import com.zstp.campus.ui.power.PowerViewModel
+import com.zstp.campus.ui.power.PowerWebViewScreen
 import com.zstp.campus.ui.screens.LifeScreen
 import com.zstp.campus.ui.screens.MineScreen
 import com.zstp.campus.ui.screens.ScheduleScreen
@@ -57,38 +60,49 @@ fun MainScaffold() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T = JwViewModel(app) as T
         },
     )
+    val powerVm: PowerViewModel = viewModel(
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = PowerViewModel(app) as T
+        },
+    )
     var tab by remember { mutableStateOf(MainTab.Today) }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(c.page)
-            .systemBarsPadding(),
-    ) {
-        Crossfade(
-            targetState = tab,
-            animationSpec = tween(CdsMotion.durBase, easing = CdsMotion.EaseOut),
-            label = "main-tab",
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) { current ->
-            when (current) {
-                MainTab.Today -> TodayScreen(vm)
-                MainTab.Schedule -> ScheduleScreen(vm)
-                MainTab.Study -> StudyScreen(vm)
-                MainTab.Life -> LifeScreen()
-                MainTab.Mine -> MineScreen()
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(c.page)
+                .systemBarsPadding(),
+        ) {
+            Crossfade(
+                targetState = tab,
+                animationSpec = tween(CdsMotion.durBase, easing = CdsMotion.EaseOut),
+                label = "main-tab",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) { current ->
+                when (current) {
+                    MainTab.Today -> TodayScreen(vm)
+                    MainTab.Schedule -> ScheduleScreen(vm)
+                    MainTab.Study -> StudyScreen(vm)
+                    MainTab.Life -> LifeScreen(powerVm)
+                    MainTab.Mine -> MineScreen()
+                }
             }
+            CdsLiquidTabBar(
+                items = mainTabs,
+                selectedIndex = tab.ordinal,
+                onSelect = { index -> tab = MainTab.entries[index] },
+            )
         }
-        CdsLiquidTabBar(
-            items = mainTabs,
-            selectedIndex = tab.ordinal,
-            onSelect = { index -> tab = MainTab.entries[index] },
-        )
-    }
 
-    if (vm.loginVisible) {
-        JwLoginDialog(vm)
+        if (vm.loginVisible) {
+            JwLoginDialog(vm)
+        }
+        if (powerVm.webVisible) {
+            PowerWebViewScreen(powerVm)
+        }
     }
 }
