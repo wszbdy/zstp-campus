@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,43 +32,66 @@ import com.zstp.campus.ui.theme.cds.CdsRadius
 import com.zstp.campus.ui.theme.cds.CdsSpace
 import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
+private const val CELL_HEIGHT_DP = 36
+private const val CAL_ROWS = 6
+
 /**
  * Compact month calendar that expands below the timetable week header.
- * Picking a date maps it to the teaching week via the semester start date.
+ * Months are swipeable left/right (HorizontalPager); tapping a date maps it to
+ * the teaching week via the semester start date.
  */
 @Composable
 fun MonthCalendarPanel(
     startDate: LocalDate,
     today: LocalDate,
     maxWeek: Int,
+    selectedWeek: Int,
     onPick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = cdsColors
-    var month by remember { mutableStateOf(YearMonth.from(today)) }
-    val firstOfMonth = remember(month) { month.atDay(1) }
-    val leading = remember(firstOfMonth) { firstOfMonth.dayOfWeek.value - 1 } // Monday = 0
-    val daysInMonth = remember(month) { month.lengthOfMonth() }
-    val rows = remember(leading, daysInMonth) { (leading + daysInMonth + 6) / 7 }
+    val months = remember(startDate) {
+        val base = YearMonth.from(startDate)
+        (0 until 24).map { base.plusMonths(it.toLong()) }
+    }
+    val initialIndex = remember(months, today) {
+        val target = YearMonth.from(today)
+        months.indexOf(target).let { if (it >= 0) it else (today.year - startDate.year) * 12 + today.monthValue - startDate.monthValue }
+            .coerceIn(0, months.lastIndex)
+    }
+    val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { months.size })
+    val scope = rememberCoroutineScope()
+    val currentMonth = months[pagerState.currentPage.coerceIn(0, months.lastIndex)]
 
     CdsCard(
         modifier = modifier.fillMaxWidth(),
         padding = PaddingValues(CdsSpace.md),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MonthNavButton(label = "‹", onClick = { month = month.minusMonths(1) })
+            MonthNavButton(label = "‹") {
+                scope.launch {
+                    if (pagerState.currentPage > 0) pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                }
+            }
             Spacer(Modifier.weight(1f))
             Text(
-                text = "${month.year}年${month.monthValue}月",
+                text = "${currentMonth.year}年${currentMonth.monthValue}月",
                 color = c.ink,
                 fontSize = CdsType.body,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.weight(1f))
-            MonthNavButton(label = "›", onClick = { month = month.plusMonths(1) })
+            MonthNavButton(label = "›") {
+                scope.launch {
+                    if (pagerState.currentPage < months.lastIndex) {
+                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(CdsSpace.sm))
         Row(Modifier.fillMaxWidth()) {
@@ -83,7 +106,47 @@ fun MonthCalendarPanel(
             }
         }
         Spacer(Modifier.height(CdsSpace.xs))
-        for (row in 0 until rows) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(CELL_HEIGHT_DP.dp * CAL_ROWS),
+            beyondViewportPageCount = 1,
+        ) { page ->
+            MonthGrid(
+                month = months[page],
+                startDate = startDate,
+                today = today,
+                maxWeek = maxWeek,
+                selectedWeek = selectedWeek,
+                onPick = onPick,
+            )
+        }
+        Spacer(Modifier.height(CdsSpace.xs))
+        Text(
+            text = "左右滑动切换月份 · 浅色行是当前第 $selectedWeek 周 · 点其他日期跳周",
+            color = c.muted,
+            fontSize = CdsType.caption,
+        )
+    }
+}
+
+@Composable
+private fun MonthGrid(
+    month: YearMonth,
+    startDate: LocalDate,
+    today: LocalDate,
+    maxWeek: Int,
+    selectedWeek: Int,
+    onPick: (LocalDate) -> Unit,
+) {
+    val c = cdsColors
+    val firstOfMonth = remember(month) { month.atDay(1) }
+    val leading = remember(firstOfMonth) { firstOfMonth.dayOfWeek.value - 1 } // Monday = 0
+    val daysInMonth = remember(month) { month.lengthOfMonth() }
+
+    Column(Modifier.fillMaxWidth()) {
+        for (row in 0 until CAL_ROWS) {
             Row(Modifier.fillMaxWidth()) {
                 for (col in 0..6) {
                     val dayNumber = row * 7 + col - leading + 1
@@ -91,39 +154,44 @@ fun MonthCalendarPanel(
                         val date = month.atDay(dayNumber)
                         val isToday = date == today
                         val week = currentTeachingWeek(date, startDate).coerceIn(1, maxWeek)
+                        val inSelectedWeek = week == selectedWeek && !isToday
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(36.dp)
+                                .height(CELL_HEIGHT_DP.dp)
                                 .padding(2.dp)
                                 .clip(RoundedCornerShape(CdsRadius.sm))
-                                .background(if (isToday) c.brand else Color.Transparent)
+                                .background(
+                                    when {
+                                        isToday -> c.brand
+                                        inSelectedWeek -> c.brand.copy(alpha = 0.12f)
+                                        else -> Color.Transparent
+                                    },
+                                )
                                 .cdsTap(onTap = { onPick(date) }),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = dayNumber.toString(),
-                                color = if (isToday) c.onBrand else c.ink,
+                                color = when {
+                                    isToday -> c.onBrand
+                                    inSelectedWeek -> c.brand
+                                    else -> c.ink
+                                },
                                 fontSize = 13.sp,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                fontWeight = if (isToday || inSelectedWeek) FontWeight.Bold else FontWeight.Normal,
                             )
                         }
                     } else {
                         Spacer(
                             Modifier
                                 .weight(1f)
-                                .height(36.dp),
+                                .height(CELL_HEIGHT_DP.dp),
                         )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(CdsSpace.xs))
-        Text(
-            text = "点击日期跳到对应周的课表（第 1–$maxWeek 周）",
-            color = c.muted,
-            fontSize = CdsType.caption,
-        )
     }
 }
 

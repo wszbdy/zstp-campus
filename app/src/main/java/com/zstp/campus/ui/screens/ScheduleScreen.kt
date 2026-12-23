@@ -208,6 +208,7 @@ fun ScheduleScreen(vm: JwViewModel) {
                     startDate = startDate,
                     today = today,
                     maxWeek = maxWeekForCalendar,
+                    selectedWeek = vm.week,
                     onPick = { picked ->
                         vm.selectWeek(currentTeachingWeek(picked, startDate).coerceIn(1, maxWeekForCalendar))
                         showCalendar = false
