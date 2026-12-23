@@ -39,6 +39,8 @@ import com.zstp.campus.ui.jw.JwPrimaryPill
 import com.zstp.campus.ui.power.PowerTrendCard
 import com.zstp.campus.ui.power.PowerUiState
 import com.zstp.campus.ui.power.PowerViewModel
+import com.zstp.campus.ui.water.WaterCard
+import com.zstp.campus.ui.water.WaterViewModel
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
 import com.zstp.campus.ui.theme.cds.CdsPill
@@ -51,7 +53,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun LifeScreen(vm: PowerViewModel) {
+fun LifeScreen(vm: PowerViewModel, waterVm: WaterViewModel) {
     val c = cdsColors
     val context = LocalContext.current
 
@@ -226,23 +228,7 @@ fun LifeScreen(vm: PowerViewModel) {
         }
 
         Spacer(Modifier.height(CdsSpace.md))
-        CdsCard(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "用水",
-                    color = c.inkSecondary,
-                    fontSize = CdsType.body,
-                    modifier = Modifier.weight(1f),
-                )
-                CdsPill(text = "暂无在线数据", color = c.muted)
-            }
-            Spacer(Modifier.height(CdsSpace.sm))
-            Text(
-                text = "目前没有在线用水量接口，蓝牙水控后续接入。",
-                color = c.muted,
-                fontSize = CdsType.bodySm,
-            )
-        }
+        WaterCard(waterVm)
         Spacer(Modifier.height(CdsSpace.xxl))
     }
 

@@ -33,6 +33,7 @@ import com.zstp.campus.ui.jw.JwViewModel
 import com.zstp.campus.ui.power.PowerViewModel
 import com.zstp.campus.ui.power.PowerWebViewScreen
 import com.zstp.campus.ui.screens.LifeScreen
+import com.zstp.campus.ui.water.WaterViewModel
 import com.zstp.campus.ui.screens.MineScreen
 import com.zstp.campus.ui.screens.ScheduleScreen
 import com.zstp.campus.ui.screens.StudyScreen
@@ -66,6 +67,12 @@ fun MainScaffold() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T = PowerViewModel(app) as T
         },
     )
+    val waterVm: WaterViewModel = viewModel(
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = WaterViewModel(app) as T
+        },
+    )
     var tab by remember { mutableStateOf(MainTab.Today) }
 
     Box(Modifier.fillMaxSize()) {
@@ -87,7 +94,7 @@ fun MainScaffold() {
                     MainTab.Today -> TodayScreen(vm)
                     MainTab.Schedule -> ScheduleScreen(vm)
                     MainTab.Study -> StudyScreen(vm)
-                    MainTab.Life -> LifeScreen(powerVm)
+                    MainTab.Life -> LifeScreen(powerVm, waterVm)
                     MainTab.Mine -> MineScreen(vm)
                 }
             }

@@ -134,7 +134,7 @@ fun MineScreen(vm: JwViewModel) {
         }
         Spacer(Modifier.height(CdsSpace.xl))
         Text(
-            text = "数据只保存在本机，不接入广告或第三方统计；电费查询只读，不执行充值。",
+            text = "数据只保存在本机，不接入广告或第三方统计；电费查询只读，不执行充值；蓝牙水控用完请及时结束用水。",
             color = c.muted,
             fontSize = CdsType.bodySm,
             modifier = Modifier.padding(horizontal = CdsSpace.xs),
@@ -146,7 +146,7 @@ fun MineScreen(vm: JwViewModel) {
         "logout" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("退出教务登录") },
-            text = { Text("将清除本机保存的正方教务登录会话，不影响学校账号；已导入的课表缓存仍可离线查看。") },
+            text = { Text("将清除本机保存的正方教务登录会话，不影响学校账号；已导入的课表与已查询的成绩缓存仍可离线查看。") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.logout()
@@ -164,7 +164,7 @@ fun MineScreen(vm: JwViewModel) {
             text = {
                 Text(
                     "版本 ${if (version.isBlank()) "—" else version}\n" +
-                        "学生自制的校园助手：课表、成绩、电费、四六级。\n" +
+                        "学生自制的校园助手：课表、成绩、电费、蓝牙水控、四六级。\n" +
                         "数据只保存在本机，无广告、无第三方统计。",
                 )
             },
@@ -181,7 +181,9 @@ fun MineScreen(vm: JwViewModel) {
                     "本应用为学生自制的非官方工具，与中山火炬职业技术学院官方无关。\n\n" +
                         "仅用于查询本人账号的本机数据；不保存账号密码，电费查询由系统 WebView 完成登录；" +
                         "只读查询，不提供充值、选课、修改数据功能。\n\n" +
-                        "参考了 SchedR 与 design-system-layouts-skill（均为 MIT 许可）的设计与架构思路。",
+                        "蓝牙水控直接连接宿舍水控器开启/结束用水，按学校水控计费规则实时扣费；" +
+                        "离开页面不会自动结束用水，用完请务必点「结束用水」。\n\n" +
+                        "参考了 SchedR、design-system-layouts-skill 与 waterctl（均为 MIT 许可）的设计、架构或协议实现。",
                 )
             },
             confirmButton = {
