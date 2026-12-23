@@ -80,6 +80,9 @@ fun ScheduleScreen(vm: JwViewModel) {
         "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
     )[weekStart.monthValue - 1]
     var showCalendar by remember { mutableStateOf(false) }
+    var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
+    // Header highlights the picked date when it falls in the displayed week, otherwise today.
+    val highlightDate = pickedDate?.takeIf { it in days } ?: today.takeIf { it in days }
 
     Column(
         Modifier
@@ -156,29 +159,30 @@ fun ScheduleScreen(vm: JwViewModel) {
                 }
                 days.forEachIndexed { index, day ->
                     val isToday = day == today
+                    val isHighlight = day == highlightDate
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
                             text = if (isToday) "今" else weekLabels[index],
-                            color = if (isToday) c.brand else c.inkSecondary,
+                            color = if (isHighlight) c.brand else c.inkSecondary,
                             fontSize = CdsType.caption,
-                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (isHighlight) FontWeight.Bold else FontWeight.Normal,
                         )
                         Spacer(Modifier.height(CdsSpace.xs))
                         Box(
                             modifier = Modifier
                                 .size(24.dp)
                                 .clip(RoundedCornerShape(CdsRadius.pill))
-                                .background(if (isToday) c.brand else c.s0),
+                                .background(if (isHighlight) c.brand else c.s0),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = day.dayOfMonth.toString(),
-                                color = if (isToday) c.onBrand else c.inkSecondary,
+                                color = if (isHighlight) c.onBrand else c.inkSecondary,
                                 fontSize = CdsType.caption,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                fontWeight = if (isHighlight) FontWeight.Bold else FontWeight.Normal,
                             )
                         }
                     }
@@ -210,7 +214,9 @@ fun ScheduleScreen(vm: JwViewModel) {
                     maxWeek = maxWeekForCalendar,
                     selectedWeek = vm.week,
                     onPick = { picked ->
-                        vm.selectWeek(currentTeachingWeek(picked, startDate).coerceIn(1, maxWeekForCalendar))
+                        val target = currentTeachingWeek(picked, startDate).coerceIn(1, maxWeekForCalendar)
+                        pickedDate = picked
+                        vm.selectWeek(target)
                         showCalendar = false
                     },
                     modifier = Modifier.padding(top = CdsSpace.sm),

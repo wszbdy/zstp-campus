@@ -1,6 +1,8 @@
 package com.zstp.campus.ui.jw
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +17,12 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,8 +47,8 @@ private const val CAL_ROWS = 6
 
 /**
  * Compact month calendar that expands below the timetable week header.
- * Months are swipeable left/right (HorizontalPager); tapping a date maps it to
- * the teaching week via the semester start date.
+ * Months are swipeable left/right (HorizontalPager); tapping an in-range date
+ * maps it to the teaching week via the semester start date.
  */
 @Composable
 fun MonthCalendarPanel(
@@ -60,12 +66,18 @@ fun MonthCalendarPanel(
     }
     val initialIndex = remember(months, today) {
         val target = YearMonth.from(today)
-        months.indexOf(target).let { if (it >= 0) it else (today.year - startDate.year) * 12 + today.monthValue - startDate.monthValue }
+        months.indexOf(target)
+            .let { if (it >= 0) it else (today.year - startDate.year) * 12 + today.monthValue - startDate.monthValue }
             .coerceIn(0, months.lastIndex)
     }
     val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { months.size })
     val scope = rememberCoroutineScope()
     val currentMonth = months[pagerState.currentPage.coerceIn(0, months.lastIndex)]
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        notice = null
+    }
 
     CdsCard(
         modifier = modifier.fillMaxWidth(),
@@ -120,6 +132,7 @@ fun MonthCalendarPanel(
                 maxWeek = maxWeek,
                 selectedWeek = selectedWeek,
                 onPick = onPick,
+                onOutOfRange = { notice = "该日期不在第 1–$maxWeek 周内" },
             )
         }
         Spacer(Modifier.height(CdsSpace.xs))
@@ -128,6 +141,16 @@ fun MonthCalendarPanel(
             color = c.muted,
             fontSize = CdsType.caption,
         )
+        val message = notice
+        if (message != null) {
+            Spacer(Modifier.height(CdsSpace.xs))
+            Text(
+                text = message,
+                color = c.warning,
+                fontSize = CdsType.caption,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -139,6 +162,7 @@ private fun MonthGrid(
     maxWeek: Int,
     selectedWeek: Int,
     onPick: (LocalDate) -> Unit,
+    onOutOfRange: () -> Unit,
 ) {
     val c = cdsColors
     val firstOfMonth = remember(month) { month.atDay(1) }
@@ -153,8 +177,10 @@ private fun MonthGrid(
                     if (dayNumber in 1..daysInMonth) {
                         val date = month.atDay(dayNumber)
                         val isToday = date == today
-                        val week = currentTeachingWeek(date, startDate).coerceIn(1, maxWeek)
-                        val inSelectedWeek = week == selectedWeek && !isToday
+                        val rawWeek = currentTeachingWeek(date, startDate)
+                        val inRange = rawWeek in 1..maxWeek
+                        val inSelectedWeek = inRange && rawWeek == selectedWeek && !isToday
+                        // Use clickable (not cdsTap): reliable inside the nested HorizontalPager.
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -168,13 +194,19 @@ private fun MonthGrid(
                                         else -> Color.Transparent
                                     },
                                 )
-                                .cdsTap(onTap = { onPick(date) }),
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    if (inRange) onPick(date) else onOutOfRange()
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = dayNumber.toString(),
                                 color = when {
                                     isToday -> c.onBrand
+                                    !inRange -> c.muted.copy(alpha = 0.45f)
                                     inSelectedWeek -> c.brand
                                     else -> c.ink
                                 },
