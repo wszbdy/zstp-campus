@@ -1,5 +1,6 @@
 package com.zstp.campus.data.jw
 
+import androidx.compose.runtime.Immutable
 import java.time.LocalDate
 
 /**
@@ -46,6 +47,7 @@ fun recentTerms(date: LocalDate, count: Int = 6): List<JwTerm> {
     return list
 }
 
+@Immutable
 data class CourseSlot(
     val name: String,
     val teacher: String,

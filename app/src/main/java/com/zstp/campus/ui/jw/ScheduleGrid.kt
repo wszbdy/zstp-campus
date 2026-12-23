@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,11 +73,13 @@ fun ScheduleGrid(
 ) {
     val c = cdsColors
     val effectiveTimes = times.ifEmpty { periodTimes }
-    val maxPeriod = (maxOf(10, slots.maxOfOrNull { it.endPeriod } ?: 10)).coerceAtMost(12)
+    val maxPeriod = remember(slots) {
+        (maxOf(10, slots.maxOfOrNull { it.endPeriod } ?: 10)).coerceAtMost(12)
+    }
     val cellHeight = 58.dp
     val timeWidth = 38.dp
-    val visible = slots.filter {
-        it.weekday in 1..7 && (it.weeks.isEmpty() || week in it.weeks)
+    val visible = remember(slots, week) {
+        slots.filter { it.weekday in 1..7 && (it.weeks.isEmpty() || week in it.weeks) }
     }
 
     Row(modifier) {

@@ -1,5 +1,11 @@
 package com.zstp.campus.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,13 +22,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,24 +42,23 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.jw.JwPrimaryPill
 import com.zstp.campus.ui.jw.JwViewModel
+import com.zstp.campus.ui.jw.MonthCalendarPanel
 import com.zstp.campus.ui.jw.ScheduleGrid
 import com.zstp.campus.ui.jw.ScheduleUiState
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
+import com.zstp.campus.ui.theme.cds.CdsMotion
 import com.zstp.campus.ui.theme.cds.CdsPill
 import com.zstp.campus.ui.theme.cds.CdsRadius
 import com.zstp.campus.ui.theme.cds.CdsSpace
 import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
 private val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleScreen(vm: JwViewModel) {
     val c = cdsColors
@@ -129,12 +129,13 @@ fun ScheduleScreen(vm: JwViewModel) {
             ),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Leftmost month block; tapping opens the calendar to jump to a date's week.
+                // Leftmost month block; tapping expands the compact calendar below the header.
                 Column(
                     modifier = Modifier
-                        .size(width = 44.dp, height = 44.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(CdsRadius.lg))
-                        .cdsTap(onTap = { showCalendar = true })
+                        .background(if (showCalendar) c.s1 else Color.Transparent)
+                        .cdsTap(onTap = { showCalendar = !showCalendar })
                         .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -142,13 +143,15 @@ fun ScheduleScreen(vm: JwViewModel) {
                     Text(
                         text = weekStart.monthValue.toString(),
                         color = c.ink,
-                        fontSize = 20.sp,
+                        fontSize = 18.sp,
+                        lineHeight = 20.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = monthAbbr,
                         color = c.muted,
-                        fontSize = CdsType.caption,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
                     )
                 }
                 days.forEachIndexed { index, day ->
@@ -179,6 +182,49 @@ fun ScheduleScreen(vm: JwViewModel) {
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Expandable month calendar: drops out from below the week header with an expand/fade animation.
+        AnimatedVisibility(
+            visible = showCalendar,
+            enter = expandVertically(
+                animationSpec = tween(CdsMotion.durSheet, easing = CdsMotion.EaseOut),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(CdsMotion.durBase, easing = CdsMotion.EaseOut)),
+            exit = shrinkVertically(
+                animationSpec = tween(CdsMotion.durBase, easing = CdsMotion.EaseInOut),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(CdsMotion.durBase * 3 / 4)),
+        ) {
+            val startDate = calendarStart
+            if (startDate != null && success != null) {
+                val maxWeekForCalendar = remember(success.slots) {
+                    val fromSlots = success.slots.flatMap { it.weeks }.maxOrNull()
+                    (fromSlots ?: success.calendar?.totalWeeks ?: 20).coerceAtLeast(1)
+                }
+                MonthCalendarPanel(
+                    startDate = startDate,
+                    today = today,
+                    maxWeek = maxWeekForCalendar,
+                    onPick = { picked ->
+                        vm.selectWeek(currentTeachingWeek(picked, startDate).coerceIn(1, maxWeekForCalendar))
+                        showCalendar = false
+                    },
+                    modifier = Modifier.padding(top = CdsSpace.sm),
+                )
+            } else {
+                CdsCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = CdsSpace.sm),
+                ) {
+                    Text(
+                        text = "还没有校历数据，重新导入课表后可点击日期跳转周次。",
+                        color = c.inkSecondary,
+                        fontSize = CdsType.bodySm,
+                    )
                 }
             }
         }
@@ -348,47 +394,6 @@ fun ScheduleScreen(vm: JwViewModel) {
             }
         }
         Spacer(Modifier.height(CdsSpace.xxl))
-    }
-
-    if (showCalendar) {
-        val startDate = calendarStart
-        if (startDate == null) {
-            AlertDialog(
-                onDismissRequest = { showCalendar = false },
-                confirmButton = {
-                    TextButton(onClick = { showCalendar = false }) { Text("知道了") }
-                },
-                title = { Text("还没有校历数据") },
-                text = { Text("需要先重新导入一次课表以获取校历，才能按日期定位周次。") },
-            )
-        } else {
-            val maxWeek = remember(success?.slots, success?.calendar) {
-                val fromSlots = success?.slots?.flatMap { it.weeks }?.maxOrNull()
-                (fromSlots ?: success?.calendar?.totalWeeks ?: 20).coerceAtLeast(1)
-            }
-            val pickerState = rememberDatePickerState(
-                initialSelectedDateMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            )
-            DatePickerDialog(
-                onDismissRequest = { showCalendar = false },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val millis = pickerState.selectedDateMillis
-                        if (millis != null) {
-                            val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                            val target = currentTeachingWeek(picked, startDate).coerceIn(1, maxWeek)
-                            vm.selectWeek(target)
-                        }
-                        showCalendar = false
-                    }) { Text("跳到该周") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCalendar = false }) { Text("取消") }
-                },
-            ) {
-                DatePicker(state = pickerState, showModeToggle = false)
-            }
-        }
     }
 }
 

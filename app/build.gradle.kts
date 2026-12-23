@@ -1,8 +1,17 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Local test signing: reuse the AGP debug keystore inside the workspace so the release APK can
+// upgrade an existing debug install. Replace with a real keystore before distributing.
+val debugKeystoreFile: File? = listOfNotNull(
+    System.getenv("ANDROID_USER_HOME")?.let { File(it, "debug.keystore") },
+    File(System.getProperty("user.home"), ".android/debug.keystore"),
+).firstOrNull { it.exists() }
 
 android {
     namespace = "com.zstp.campus"
@@ -12,13 +21,30 @@ android {
         applicationId = "com.zstp.campus"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.2.3"
+        versionCode = 7
+        versionName = "0.2.4"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (debugKeystoreFile != null) {
+                storeFile = debugKeystoreFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 

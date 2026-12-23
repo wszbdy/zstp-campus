@@ -1,5 +1,6 @@
 package com.zstp.campus.data.jw
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -9,6 +10,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /** One period's start/end time. */
+@Immutable
 data class PeriodTime(val start: LocalTime, val end: LocalTime)
 
 /**
@@ -29,6 +31,7 @@ val periodTimes: Map<Int, PeriodTime> = mapOf(
 )
 
 /** Semester calendar derived from the 校历 endpoint: week-1 date plus total weeks. */
+@Immutable
 data class SemesterCalendar(val startDate: LocalDate?, val totalWeeks: Int?)
 
 enum class CourseTimeState { UPCOMING, ONGOING, ENDED }
