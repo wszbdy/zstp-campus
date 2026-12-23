@@ -1,5 +1,11 @@
 # Third-party notices
 
+## design-system-layouts-skill
+
+The bottom navigation's Apple Liquid Glass optical layers (translucent track, radial
+pointer glaze, overshooting thumb, meniscus highlight, morph sheen) are adapted from
+`wszbdy/design-system-layouts-skill` (MIT License, Copyright (c) 2026 wszbdy).
+
 ## SchedR
 
 This project's UI design language, design-token approach and some interaction values
