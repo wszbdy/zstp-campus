@@ -60,13 +60,21 @@ class JwStore(context: Context) {
 
     fun hasCookies(): Boolean = prefs.getString("cookies", null)?.let { it.length > 2 } == true
 
-    fun saveScheduleRaw(term: JwTerm, raw: String, fetchedAt: Long) {
-        prefs.edit()
+    fun saveScheduleRaw(
+        term: JwTerm,
+        raw: String,
+        fetchedAt: Long,
+        periodRaw: String? = null,
+        calendarRaw: String? = null,
+    ) {
+        val editor = prefs.edit()
             .putString("schedule_raw", raw)
             .putInt("schedule_xn", term.xn)
             .putInt("schedule_xq", term.xq)
             .putLong("schedule_at", fetchedAt)
-            .apply()
+        if (periodRaw != null) editor.putString("period_raw", periodRaw)
+        if (calendarRaw != null) editor.putString("calendar_raw", calendarRaw)
+        editor.apply()
     }
 
     fun loadScheduleRaw(): CachedSchedule? {
@@ -74,7 +82,13 @@ class JwStore(context: Context) {
         val xn = prefs.getInt("schedule_xn", -1)
         val xq = prefs.getInt("schedule_xq", -1)
         if (xn <= 0 || xq <= 0) return null
-        return CachedSchedule(JwTerm(xn, xq), raw, prefs.getLong("schedule_at", 0L))
+        return CachedSchedule(
+            term = JwTerm(xn, xq),
+            raw = raw,
+            fetchedAt = prefs.getLong("schedule_at", 0L),
+            periodRaw = prefs.getString("period_raw", null),
+            calendarRaw = prefs.getString("calendar_raw", null),
+        )
     }
 
     fun clearSession() {
@@ -82,7 +96,13 @@ class JwStore(context: Context) {
     }
 }
 
-data class CachedSchedule(val term: JwTerm, val raw: String, val fetchedAt: Long)
+data class CachedSchedule(
+    val term: JwTerm,
+    val raw: String,
+    val fetchedAt: Long,
+    val periodRaw: String? = null,
+    val calendarRaw: String? = null,
+)
 
 /** OkHttp CookieJar backed by [JwStore]; survives process restarts. */
 class PersistentCookieJar(private val store: JwStore) : CookieJar {

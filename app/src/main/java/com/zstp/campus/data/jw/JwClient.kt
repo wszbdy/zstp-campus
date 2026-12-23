@@ -125,6 +125,27 @@ class JwClient(private val cookieJar: CookieJar) {
         referer = "$BASE/kwgl/kscx_cxXsksxxIndex.html?gnmkdm=N358105",
     )
 
+    /** 节次作息: period number -> start/end clock times. */
+    suspend fun fetchPeriodTimesRaw(term: JwTerm): JwApiResult<String> = postApi(
+        url = "$BASE/kbcx/xskbcx_cxRjc.html?gnmkdm=N2151",
+        form = linkedMapOf(
+            "xnm" to term.xnm,
+            "xqm" to term.xqm,
+            "kzlx" to "ck",
+            "xsdm" to "",
+            "kclbdm" to "",
+            "kclxdm" to "",
+        ),
+        referer = "$BASE/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151",
+    )
+
+    /** 校历: week numbers with dates, used to derive the current teaching week. */
+    suspend fun fetchCalendarRaw(term: JwTerm): JwApiResult<String> = postApi(
+        url = "$BASE/kbcx/xskbcxZccx_cxZcByXnxq.html?gnmkdm=N2154",
+        form = linkedMapOf("xnm" to term.xnm, "xqm" to term.xqm),
+        referer = "$BASE/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151",
+    )
+
     private fun queryForm(term: JwTerm): Map<String, String> = linkedMapOf(
         "xnm" to term.xnm,
         "xqm" to term.xqm,

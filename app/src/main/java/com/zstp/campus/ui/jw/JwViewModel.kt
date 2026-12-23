@@ -17,8 +17,14 @@ import com.zstp.campus.data.jw.JwRepository
 import com.zstp.campus.data.jw.JwResult
 import com.zstp.campus.data.jw.JwTerm
 import com.zstp.campus.data.jw.LoginOutcome
+import com.zstp.campus.data.jw.PeriodTime
+import com.zstp.campus.data.jw.SemesterCalendar
 import com.zstp.campus.data.jw.academicTermOf
+import com.zstp.campus.data.jw.currentTeachingWeek
+import com.zstp.campus.data.jw.parsePeriodTimes
+import com.zstp.campus.data.jw.parseSemesterCalendar
 import com.zstp.campus.data.jw.parseTimetable
+import com.zstp.campus.data.jw.periodTimes
 import com.zstp.campus.data.jw.recentTerms
 import com.zstp.campus.data.jw.summarizeGrades
 import kotlinx.coroutines.launch
@@ -32,6 +38,8 @@ sealed interface ScheduleUiState {
         val slots: List<CourseSlot>,
         val fetchedAt: Long,
         val fromCache: Boolean = false,
+        val periodTimes: Map<Int, PeriodTime> = emptyMap(),
+        val calendar: SemesterCalendar? = null,
     ) : ScheduleUiState
     data class Error(val message: String) : ScheduleUiState
     data object NeedsLogin : ScheduleUiState
@@ -82,6 +90,10 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
     var week by mutableStateOf(1)
         private set
 
+    /** Current teaching week derived from the 校历 start date; null when unavailable. */
+    var currentWeek by mutableStateOf<Int?>(null)
+        private set
+
     var scheduleState by mutableStateOf<ScheduleUiState>(ScheduleUiState.Empty)
         private set
     var gradesState by mutableStateOf<GradesUiState>(GradesUiState.Empty)
@@ -104,7 +116,21 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
     init {
         repo.cachedSchedule()?.let { cached ->
             val slots = parseTimetable(cached.raw)
-            scheduleState = ScheduleUiState.Success(cached.term, slots, cached.fetchedAt, fromCache = true)
+            val times = cached.periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() } ?: periodTimes
+            val calendar = cached.calendarRaw?.let(::parseSemesterCalendar)
+            scheduleState = ScheduleUiState.Success(
+                term = cached.term,
+                slots = slots,
+                fetchedAt = cached.fetchedAt,
+                fromCache = true,
+                periodTimes = times,
+                calendar = calendar,
+            )
+            currentWeek = calendar?.startDate?.let { start ->
+                val maxWeek = slots.flatMap { it.weeks }.maxOrNull() ?: calendar.totalWeeks ?: 20
+                currentTeachingWeek(today, start).coerceIn(1, maxWeek.coerceAtLeast(1))
+            }
+            currentWeek?.let { week = it }
         }
     }
 
@@ -168,10 +194,22 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             when (val result = repo.fetchSchedule(currentTerm)) {
                 is JwResult.Ok -> {
-                    val slots = result.value
-                    val maxWeek = slots.flatMap { it.weeks }.maxOrNull() ?: 16
-                    week = week.coerceIn(1, maxWeek.coerceAtLeast(1))
-                    scheduleState = ScheduleUiState.Success(currentTerm, slots, System.currentTimeMillis())
+                    val bundle = result.value
+                    val slots = bundle.slots
+                    val maxWeek = (slots.flatMap { it.weeks }.maxOrNull() ?: bundle.calendar.totalWeeks ?: 16)
+                        .coerceAtLeast(1)
+                    val computedWeek = bundle.calendar.startDate?.let { start ->
+                        currentTeachingWeek(today, start).coerceIn(1, maxWeek)
+                    }
+                    currentWeek = computedWeek
+                    week = computedWeek ?: 1
+                    scheduleState = ScheduleUiState.Success(
+                        term = currentTerm,
+                        slots = slots,
+                        fetchedAt = System.currentTimeMillis(),
+                        periodTimes = bundle.periodTimes,
+                        calendar = bundle.calendar,
+                    )
                 }
                 JwResult.NeedsLogin -> {
                     loggedIn = false
@@ -231,6 +269,7 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         gradesState = GradesUiState.Empty
         examsState = ExamsUiState.Empty
         scheduleState = ScheduleUiState.Empty
+        currentWeek = null
         gradeTerm = null
         examTerm = null
     }

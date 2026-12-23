@@ -1,6 +1,13 @@
 package com.zstp.campus.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +79,15 @@ fun ScheduleScreen(vm: JwViewModel) {
                 modifier = Modifier.weight(1f),
             )
             when (state) {
-                is ScheduleUiState.Success -> CdsPill(text = "第 ${vm.week} 周", color = c.brand)
+                is ScheduleUiState.Success -> {
+                    val notCurrent = vm.currentWeek != null && vm.week != vm.currentWeek
+                    val label = when {
+                        notCurrent -> "非本周 · 第 ${vm.week} 周"
+                        vm.currentWeek != null -> "本周 · 第 ${vm.week} 周"
+                        else -> "第 ${vm.week} 周"
+                    }
+                    CdsPill(text = label, color = if (notCurrent) c.warning else c.brand)
+                }
                 ScheduleUiState.Loading -> CdsPill(text = "导入中", color = c.warning)
                 else -> CdsPill(text = "未导入", color = c.warning)
             }
@@ -218,13 +234,26 @@ fun ScheduleScreen(vm: JwViewModel) {
                     WeekStepButton(label = "−", enabled = vm.week > 1) { vm.selectWeek(vm.week - 1) }
                     Spacer(Modifier.size(CdsSpace.sm))
                     Text(
-                        text = "第 ${vm.week} 周 / 共 $maxWeek 周",
+                        text = "第 ${vm.week}/$maxWeek 周",
                         color = c.ink,
                         fontSize = CdsType.body,
                         fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.size(CdsSpace.sm))
                     WeekStepButton(label = "+", enabled = vm.week < maxWeek) { vm.selectWeek(vm.week + 1) }
+                    if (vm.currentWeek != null && vm.week != vm.currentWeek) {
+                        Spacer(Modifier.size(CdsSpace.sm))
+                        Text(
+                            text = "回到本周",
+                            color = c.brand,
+                            fontSize = CdsType.bodySm,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(CdsRadius.pill))
+                                .cdsTap(onTap = { vm.selectWeek(vm.currentWeek ?: 1) })
+                                .padding(horizontal = CdsSpace.sm, vertical = CdsSpace.xs),
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = "重新导入",
@@ -246,15 +275,59 @@ fun ScheduleScreen(vm: JwViewModel) {
                         )
                     }
                 } else {
-                    ScheduleGrid(
-                        slots = state.slots,
-                        week = vm.week,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(state.slots.size, maxWeek, vm.week) {
+                                val threshold = 64.dp.toPx()
+                                var total = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { total = 0f },
+                                    onDragCancel = { total = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        total += dragAmount
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (total <= -threshold) {
+                                            vm.selectWeek((vm.week + 1).coerceAtMost(maxWeek))
+                                        } else if (total >= threshold) {
+                                            vm.selectWeek((vm.week - 1).coerceAtLeast(1))
+                                        }
+                                    },
+                                )
+                            },
+                    ) {
+                        AnimatedContent(
+                            targetState = vm.week,
+                            transitionSpec = {
+                                if (targetState > initialState) {
+                                    (slideInHorizontally { it / 2 } + fadeIn()) togetherWith
+                                        (slideOutHorizontally { -it / 2 } + fadeOut())
+                                } else {
+                                    (slideInHorizontally { -it / 2 } + fadeIn()) togetherWith
+                                        (slideOutHorizontally { it / 2 } + fadeOut())
+                                }
+                            },
+                            label = "week-grid",
+                        ) { week ->
+                            ScheduleGrid(
+                                slots = state.slots,
+                                week = week,
+                                times = state.periodTimes,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(CdsSpace.sm))
+                    val hint = if (vm.currentWeek != null && vm.week != vm.currentWeek) {
+                        "当前查看第 ${vm.week} 周（非本周，本周为第 ${vm.currentWeek} 周）；左右滑动切换周次，只显示当周课程。"
+                    } else {
+                        "左右滑动切换上一周 / 下一周，只显示当周课程；切换周次只读本地缓存，不重复请求教务。"
+                    }
                     Text(
-                        text = "非本周课程已淡化显示；左右切换周次只改本地数据，不重复请求教务。",
-                        color = c.muted,
+                        text = hint,
+                        color = if (vm.currentWeek != null && vm.week != vm.currentWeek) c.warning else c.muted,
                         fontSize = CdsType.caption,
                     )
                 }

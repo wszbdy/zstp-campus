@@ -8,6 +8,12 @@ sealed interface JwResult<out T> {
     data class Error(val message: String) : JwResult<Nothing>
 }
 
+data class ScheduleBundle(
+    val slots: List<CourseSlot>,
+    val periodTimes: Map<Int, PeriodTime>,
+    val calendar: SemesterCalendar,
+)
+
 /** Combines the Zhengfang client, cookie store and pure parsers. */
 class JwRepository(context: Context) {
     private val store = JwStore(context)
@@ -34,12 +40,17 @@ class JwRepository(context: Context) {
 
     fun cachedSchedule(): CachedSchedule? = store.loadScheduleRaw()
 
-    suspend fun fetchSchedule(term: JwTerm): JwResult<List<CourseSlot>> {
+    suspend fun fetchSchedule(term: JwTerm): JwResult<ScheduleBundle> {
         return when (val raw = client.fetchScheduleRaw(term)) {
             is JwApiResult.Ok -> {
                 val slots = parseTimetable(raw.value)
-                store.saveScheduleRaw(term, raw.value, System.currentTimeMillis())
-                JwResult.Ok(slots)
+                // 节次作息 and 校历 are optional metadata: never fail the import because of them.
+                val periodRaw = (client.fetchPeriodTimesRaw(term) as? JwApiResult.Ok)?.value
+                val calendarRaw = (client.fetchCalendarRaw(term) as? JwApiResult.Ok)?.value
+                store.saveScheduleRaw(term, raw.value, System.currentTimeMillis(), periodRaw, calendarRaw)
+                val times = periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() } ?: periodTimes
+                val calendar = calendarRaw?.let(::parseSemesterCalendar) ?: SemesterCalendar(null, null)
+                JwResult.Ok(ScheduleBundle(slots, times, calendar))
             }
             JwApiResult.NeedsLogin -> JwResult.NeedsLogin
             is JwApiResult.Error -> JwResult.Error(raw.message)

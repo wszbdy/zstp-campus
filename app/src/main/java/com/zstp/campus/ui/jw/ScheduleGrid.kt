@@ -21,12 +21,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zstp.campus.data.jw.CourseSlot
+import com.zstp.campus.data.jw.PeriodTime
+import com.zstp.campus.data.jw.formatClock
+import com.zstp.campus.data.jw.periodTimes
 import com.zstp.campus.ui.theme.cds.CdsRadius
 import com.zstp.campus.ui.theme.cds.cdsColors
 
@@ -57,30 +60,56 @@ private fun colorFor(slot: CourseSlot, dark: Boolean): Pair<Color, Color> {
 }
 
 /**
- * Week timetable grid: period numbers on the left, 7 day columns, courses placed by
- * weekday/period and faded when they are not active in [week].
+ * Week timetable grid: period number + start/end times on the left, 7 day columns,
+ * and only courses active in [week] are drawn.
  */
 @Composable
-fun ScheduleGrid(slots: List<CourseSlot>, week: Int, modifier: Modifier = Modifier) {
+fun ScheduleGrid(
+    slots: List<CourseSlot>,
+    week: Int,
+    times: Map<Int, PeriodTime> = periodTimes,
+    modifier: Modifier = Modifier,
+) {
     val c = cdsColors
-    val maxPeriod = (slots.maxOfOrNull { it.endPeriod } ?: 0).coerceIn(8, 14)
+    val effectiveTimes = times.ifEmpty { periodTimes }
+    val maxPeriod = (maxOf(10, slots.maxOfOrNull { it.endPeriod } ?: 10)).coerceAtMost(12)
     val cellHeight = 58.dp
-    val timeWidth = 22.dp
+    val timeWidth = 38.dp
+    val visible = slots.filter {
+        it.weekday in 1..7 && (it.weeks.isEmpty() || week in it.weeks)
+    }
 
     Row(modifier) {
         Column(Modifier.width(timeWidth)) {
             repeat(maxPeriod) { index ->
-                Box(
+                val period = index + 1
+                val time = effectiveTimes[period]
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(cellHeight),
-                    contentAlignment = Alignment.TopCenter,
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "${index + 1}",
-                        color = c.muted,
-                        fontSize = 10.sp,
+                        text = period.toString(),
+                        color = c.ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
                     )
+                    if (time != null) {
+                        Text(
+                            text = formatClock(time.start),
+                            color = c.muted,
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
+                        )
+                        Text(
+                            text = formatClock(time.end),
+                            color = c.muted,
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
+                        )
+                    }
                 }
             }
         }
@@ -114,8 +143,7 @@ fun ScheduleGrid(slots: List<CourseSlot>, week: Int, modifier: Modifier = Modifi
                         }
                     },
             )
-            slots.filter { it.weekday in 1..7 }.forEach { slot ->
-                val active = slot.weeks.isEmpty() || week in slot.weeks
+            visible.forEach { slot ->
                 val (bg, ink) = colorFor(slot, c.isDark)
                 val span = (slot.endPeriod - slot.startPeriod + 1).coerceAtLeast(1)
                 Box(
@@ -126,7 +154,6 @@ fun ScheduleGrid(slots: List<CourseSlot>, week: Int, modifier: Modifier = Modifi
                         )
                         .width(colWidth - 2.dp)
                         .height(cellHeight * span - 2.dp)
-                        .graphicsLayer { alpha = if (active) 1f else 0.2f }
                         .clip(RoundedCornerShape(CdsRadius.courseCell))
                         .background(bg)
                         .padding(horizontal = 3.dp, vertical = 3.dp),
@@ -144,11 +171,22 @@ fun ScheduleGrid(slots: List<CourseSlot>, week: Int, modifier: Modifier = Modifi
                         if (slot.location.isNotBlank()) {
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = slot.location,
-                                color = ink.copy(alpha = 0.78f),
+                                text = "@${slot.location}",
+                                color = ink.copy(alpha = 0.82f),
                                 fontSize = 8.sp,
                                 lineHeight = 10.sp,
                                 maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (slot.teacher.isNotBlank()) {
+                            Text(
+                                text = slot.teacher,
+                                color = ink.copy(alpha = 0.82f),
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
+                                maxLines = 1,
+                                textAlign = TextAlign.Start,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
