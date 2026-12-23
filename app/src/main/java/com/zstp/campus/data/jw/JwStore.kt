@@ -105,10 +105,37 @@ class JwStore(context: Context) {
         )
     }
 
+    /** Grades per term never change once published, so the raw JSON is cached permanently. */
+    fun saveGradesRaw(term: JwTerm, raw: String, fetchedAt: Long) {
+        prefs.edit()
+            .putString(gradesKey(term), raw)
+            .putLong(gradesAtKey(term), fetchedAt)
+            .apply()
+    }
+
+    fun loadGradesRaw(term: JwTerm): CachedGrades? {
+        val raw = prefs.getString(gradesKey(term), null) ?: return null
+        return CachedGrades(
+            term = term,
+            raw = raw,
+            fetchedAt = prefs.getLong(gradesAtKey(term), 0L),
+        )
+    }
+
+    private fun gradesKey(term: JwTerm): String = "grades_raw_${term.xn}_${term.xq}"
+
+    private fun gradesAtKey(term: JwTerm): String = "grades_at_${term.xn}_${term.xq}"
+
     fun clearSession() {
         prefs.edit().remove("cookies").apply()
     }
 }
+
+data class CachedGrades(
+    val term: JwTerm,
+    val raw: String,
+    val fetchedAt: Long,
+)
 
 data class CachedSchedule(
     val term: JwTerm,

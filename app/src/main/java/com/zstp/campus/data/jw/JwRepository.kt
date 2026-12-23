@@ -67,6 +67,8 @@ class JwRepository(context: Context) {
 
     fun cachedSchedule(): CachedSchedule? = store.loadScheduleRaw()
 
+    fun cachedGrades(term: JwTerm): CachedGrades? = store.loadGradesRaw(term)
+
     suspend fun fetchSchedule(term: JwTerm): JwResult<ScheduleBundle> {
         return when (val raw = client.fetchScheduleRaw(term)) {
             is JwApiResult.Ok -> {
@@ -91,7 +93,10 @@ class JwRepository(context: Context) {
 
     suspend fun fetchGrades(term: JwTerm): JwResult<List<GradeItem>> {
         return when (val raw = client.fetchGradesRaw(term)) {
-            is JwApiResult.Ok -> JwResult.Ok(parseGrades(raw.value))
+            is JwApiResult.Ok -> {
+                store.saveGradesRaw(term, raw.value, System.currentTimeMillis())
+                JwResult.Ok(parseGrades(raw.value))
+            }
             JwApiResult.NeedsLogin -> JwResult.NeedsLogin
             is JwApiResult.Error -> JwResult.Error(raw.message)
         }

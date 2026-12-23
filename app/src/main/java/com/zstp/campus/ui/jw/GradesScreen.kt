@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.zstp.campus.data.jw.GradeItem
 import com.zstp.campus.data.jw.GradeSummary
 import com.zstp.campus.data.jw.JwTerm
+import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
 import com.zstp.campus.ui.theme.cds.CdsPill
@@ -34,6 +35,9 @@ import com.zstp.campus.ui.theme.cds.CdsRadius
 import com.zstp.campus.ui.theme.cds.CdsSpace
 import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
@@ -77,6 +81,31 @@ fun GradesScreen(vm: JwViewModel, onBack: () -> Unit) {
             )
 
             is GradesUiState.Success -> {
+                if (state.fetchedAt > 0L) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = CdsSpace.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = (if (state.fromCache) "已缓存 · 更新于 " else "更新于 ") +
+                                formatGradesTime(state.fetchedAt),
+                            color = c.muted,
+                            fontSize = CdsType.caption,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "刷新",
+                            color = c.brand,
+                            fontSize = CdsType.bodySm,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .cdsTap(onTap = { vm.loadGrades(state.term, forceRefresh = true) })
+                                .padding(horizontal = CdsSpace.sm, vertical = CdsSpace.xs),
+                        )
+                    }
+                }
                 GradesSummaryCard(state.summary)
                 Spacer(Modifier.height(CdsSpace.md))
                 if (state.items.isEmpty()) {
@@ -214,3 +243,8 @@ private fun GradeRow(item: GradeItem) {
 
 private fun formatOne(v: Double): String = String.format(Locale.US, "%.1f", v)
 private fun formatTwo(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+private val gradesTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+
+private fun formatGradesTime(millis: Long): String =
+    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(gradesTimeFormatter)

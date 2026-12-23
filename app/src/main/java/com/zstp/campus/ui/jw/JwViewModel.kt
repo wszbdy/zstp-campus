@@ -22,6 +22,7 @@ import com.zstp.campus.data.jw.ScheduleMeta
 import com.zstp.campus.data.jw.SemesterCalendar
 import com.zstp.campus.data.jw.academicTermOf
 import com.zstp.campus.data.jw.currentTeachingWeek
+import com.zstp.campus.data.jw.parseGrades
 import com.zstp.campus.data.jw.parsePeriodTimes
 import com.zstp.campus.data.jw.parseSemesterCalendar
 import com.zstp.campus.data.jw.parseStartDateFromSchedule
@@ -54,6 +55,8 @@ sealed interface GradesUiState {
         val term: JwTerm,
         val items: List<GradeItem>,
         val summary: GradeSummary,
+        val fromCache: Boolean = false,
+        val fetchedAt: Long = 0L,
     ) : GradesUiState
     data class Error(val message: String) : GradesUiState
     data object NeedsLogin : GradesUiState
@@ -273,10 +276,29 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadGrades(term: JwTerm = gradeTerm ?: defaultGradeTerm) {
+    private fun cachedGradesFor(term: JwTerm): Pair<List<GradeItem>, Long>? {
+        val cached = repo.cachedGrades(term) ?: return null
+        val items = parseGrades(cached.raw)
+        // Published grades never change: a cached non-empty term is shown without any network call.
+        // An empty cached result means "not released yet", so it is re-queried next time.
+        return if (items.isNotEmpty()) items to cached.fetchedAt else null
+    }
+
+    fun loadGrades(term: JwTerm = gradeTerm ?: defaultGradeTerm, forceRefresh: Boolean = false) {
         gradeTerm = term
+        val cached = cachedGradesFor(term)
+        if (!forceRefresh && cached != null) {
+            gradesState = GradesUiState.Success(
+                term = term,
+                items = cached.first,
+                summary = summarizeGrades(cached.first),
+                fromCache = true,
+                fetchedAt = cached.second,
+            )
+            return
+        }
         if (!loggedIn) {
-            openLogin { loadGrades(term) }
+            openLogin { loadGrades(term, forceRefresh = true) }
             return
         }
         gradesState = GradesUiState.Loading
@@ -284,13 +306,24 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
             when (val result = repo.fetchGrades(term)) {
                 is JwResult.Ok -> {
                     val items = result.value
-                    gradesState = GradesUiState.Success(term, items, summarizeGrades(items))
+                    gradesState = GradesUiState.Success(
+                        term = term,
+                        items = items,
+                        summary = summarizeGrades(items),
+                        fetchedAt = System.currentTimeMillis(),
+                    )
                 }
                 JwResult.NeedsLogin -> {
                     loggedIn = false
-                    gradesState = GradesUiState.NeedsLogin
+                    gradesState = cached?.let {
+                        GradesUiState.Success(term, it.first, summarizeGrades(it.first), fromCache = true, fetchedAt = it.second)
+                    } ?: GradesUiState.NeedsLogin
                 }
-                is JwResult.Error -> gradesState = GradesUiState.Error(result.message)
+                is JwResult.Error -> {
+                    gradesState = cached?.let {
+                        GradesUiState.Success(term, it.first, summarizeGrades(it.first), fromCache = true, fetchedAt = it.second)
+                    } ?: GradesUiState.Error(result.message)
+                }
             }
         }
     }
