@@ -88,7 +88,7 @@ fun MainScaffold() {
                     MainTab.Schedule -> ScheduleScreen(vm)
                     MainTab.Study -> StudyScreen(vm)
                     MainTab.Life -> LifeScreen(powerVm)
-                    MainTab.Mine -> MineScreen()
+                    MainTab.Mine -> MineScreen(vm)
                 }
             }
             CdsLiquidTabBar(

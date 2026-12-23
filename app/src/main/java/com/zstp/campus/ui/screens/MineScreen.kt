@@ -18,17 +18,25 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zstp.campus.ui.common.cdsTap
+import com.zstp.campus.ui.jw.JwViewModel
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
 import com.zstp.campus.ui.theme.cds.CdsPill
@@ -37,8 +45,16 @@ import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 
 @Composable
-fun MineScreen() {
+fun MineScreen(vm: JwViewModel) {
     val c = cdsColors
+    val context = LocalContext.current
+    val version = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
+    var dialog by remember { mutableStateOf<String?>(null) }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -66,53 +82,122 @@ fun MineScreen() {
                     Icon(
                         imageVector = Icons.Outlined.Person,
                         contentDescription = null,
-                        tint = c.muted,
+                        tint = if (vm.loggedIn) c.brand else c.muted,
                         modifier = Modifier.size(26.dp),
                     )
                 }
                 Spacer(Modifier.size(CdsSpace.md))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "未登录",
+                        text = if (vm.loggedIn) "已登录教务" else "未登录",
                         color = c.ink,
                         fontSize = CdsType.titleLg,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "登录教务与一卡通后显示学号信息",
+                        text = if (vm.loggedIn && vm.account.isNotBlank()) "学号 ${vm.account}" else "登录教务后可导入课表、查成绩",
                         color = c.inkSecondary,
                         fontSize = CdsType.bodySm,
                     )
                 }
-                CdsPill(text = "未登录", color = c.muted)
+                CdsPill(
+                    text = if (vm.loggedIn) "教务在线" else "未登录",
+                    color = if (vm.loggedIn) c.success else c.muted,
+                )
             }
         }
 
         Spacer(Modifier.height(CdsSpace.lg))
-        CdsCard(modifier = Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(vertical = CdsSpace.xs)) {
-            MineRow(Icons.Outlined.Lock, "账号与会话", "教务 / 统一认证登录态")
-            MineRow(Icons.Outlined.Settings, "设置", "提醒、主题、缓存")
-            MineRow(Icons.Outlined.Info, "关于", "火大校园 v0.1.0")
-            MineRow(Icons.Outlined.Info, "免责声明", "学生自制，与学校官方无关")
+        CdsCard(
+            modifier = Modifier.fillMaxWidth(),
+            padding = androidx.compose.foundation.layout.PaddingValues(vertical = CdsSpace.xs),
+        ) {
+            MineRow(
+                icon = Icons.Outlined.Lock,
+                title = "账号与会话",
+                subtitle = if (vm.loggedIn) "已登录${if (vm.account.isNotBlank()) " · ${vm.account}" else ""} · 点击退出" else "未登录 · 点击登录教务",
+                onClick = { if (vm.loggedIn) dialog = "logout" else vm.openLogin() },
+            )
+            MineRow(
+                icon = Icons.Outlined.Info,
+                title = "关于",
+                subtitle = if (version.isBlank()) "火大校园" else "火大校园 v$version",
+                onClick = { dialog = "about" },
+            )
+            MineRow(
+                icon = Icons.Outlined.Info,
+                title = "免责声明",
+                subtitle = "学生自制，与学校官方无关",
+                onClick = { dialog = "disclaimer" },
+            )
         }
         Spacer(Modifier.height(CdsSpace.xl))
         Text(
-            text = "数据只保存在本机，不接入广告或第三方统计。",
+            text = "数据只保存在本机，不接入广告或第三方统计；电费查询只读，不执行充值。",
             color = c.muted,
             fontSize = CdsType.bodySm,
             modifier = Modifier.padding(horizontal = CdsSpace.xs),
         )
         Spacer(Modifier.height(CdsSpace.xxl))
     }
+
+    when (dialog) {
+        "logout" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("退出教务登录") },
+            text = { Text("将清除本机保存的正方教务登录会话，不影响学校账号；已导入的课表缓存仍可离线查看。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.logout()
+                    dialog = null
+                }) { Text("退出") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialog = null }) { Text("取消") }
+            },
+        )
+
+        "about" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("火大校园") },
+            text = {
+                Text(
+                    "版本 ${if (version.isBlank()) "—" else version}\n" +
+                        "学生自制的校园助手：课表、成绩、电费、四六级。\n" +
+                        "数据只保存在本机，无广告、无第三方统计。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { dialog = null }) { Text("好") }
+            },
+        )
+
+        "disclaimer" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("免责声明") },
+            text = {
+                Text(
+                    "本应用为学生自制的非官方工具，与中山火炬职业技术学院官方无关。\n\n" +
+                        "仅用于查询本人账号的本机数据；不保存账号密码，电费查询由系统 WebView 完成登录；" +
+                        "只读查询，不提供充值、选课、修改数据功能。\n\n" +
+                        "参考了 SchedR 与 design-system-layouts-skill（均为 MIT 许可）的设计与架构思路。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { dialog = null }) { Text("知道了") }
+            },
+        )
+    }
 }
 
 @Composable
-private fun MineRow(icon: ImageVector, title: String, subtitle: String) {
+private fun MineRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     val c = cdsColors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .cdsTap(onTap = onClick)
             .padding(horizontal = CdsLayout.cardPadding, vertical = CdsSpace.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {

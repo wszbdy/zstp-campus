@@ -321,9 +321,7 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         loginState = LoginUiState.Idle
         gradesState = GradesUiState.Empty
         examsState = ExamsUiState.Empty
-        scheduleState = ScheduleUiState.Empty
-        currentWeek = null
-        repo.lastSelectedWeek = null
+        // The imported timetable is local cache and stays viewable offline.
         gradeTerm = null
         examTerm = null
     }
