@@ -1,7 +1,7 @@
 package com.zstp.campus.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,13 +15,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.automirrored.outlined.EventNote
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,16 +34,39 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zstp.campus.ui.common.CdsRoute
+import com.zstp.campus.ui.jw.CetScreen
+import com.zstp.campus.ui.jw.ExamsScreen
+import com.zstp.campus.ui.jw.GradesScreen
+import com.zstp.campus.ui.jw.JwViewModel
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
-import com.zstp.campus.ui.theme.cds.CdsPill
 import com.zstp.campus.ui.theme.cds.CdsRadius
 import com.zstp.campus.ui.theme.cds.CdsSpace
 import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 
+private const val ROUTE_GRADES = "grades"
+private const val ROUTE_EXAMS = "exams"
+private const val ROUTE_CET = "cet"
+
 @Composable
-fun StudyScreen() {
+fun StudyScreen(vm: JwViewModel) {
+    // Kept above the tab content so the overlay can cover the whole content area.
+    var route by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = route != null) { route = null }
+
+    if (route != null) {
+        CdsRoute(key = route) {
+            when (route) {
+                ROUTE_GRADES -> GradesScreen(vm) { route = null }
+                ROUTE_EXAMS -> ExamsScreen(vm) { route = null }
+                ROUTE_CET -> CetScreen { route = null }
+            }
+        }
+        return
+    }
+
     val c = cdsColors
     Column(
         Modifier
@@ -67,7 +94,7 @@ fun StudyScreen() {
             tint = c.brand,
             title = "成绩绩点",
             subtitle = "学期成绩 · 加权均分 · 绩点",
-            badge = "待接入",
+            onClick = { route = ROUTE_GRADES },
         )
         Spacer(Modifier.height(CdsSpace.md))
         StudyEntry(
@@ -75,7 +102,7 @@ fun StudyScreen() {
             tint = c.success,
             title = "考试安排",
             subtitle = "考试时间 · 地点 · 座位",
-            badge = "待接入",
+            onClick = { route = ROUTE_EXAMS },
         )
         Spacer(Modifier.height(CdsSpace.md))
         StudyEntry(
@@ -83,7 +110,7 @@ fun StudyScreen() {
             tint = c.accent,
             title = "四六级",
             subtitle = "中国教育考试网官方查询",
-            badge = "待接入",
+            onClick = { route = ROUTE_CET },
         )
 
         Spacer(Modifier.height(CdsSpace.xl))
@@ -103,10 +130,14 @@ private fun StudyEntry(
     tint: Color,
     title: String,
     subtitle: String,
-    badge: String,
+    onClick: () -> Unit,
 ) {
     val c = cdsColors
-    CdsCard(modifier = Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(CdsSpace.lg)) {
+    CdsCard(
+        modifier = Modifier.fillMaxWidth(),
+        padding = androidx.compose.foundation.layout.PaddingValues(CdsSpace.lg),
+        onClick = onClick,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -119,16 +150,12 @@ private fun StudyEntry(
             }
             Spacer(Modifier.size(CdsSpace.md))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = title,
-                        color = c.ink,
-                        fontSize = CdsType.title,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.size(CdsSpace.sm))
-                    CdsPill(text = badge, color = c.muted)
-                }
+                Text(
+                    text = title,
+                    color = c.ink,
+                    fontSize = CdsType.title,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,

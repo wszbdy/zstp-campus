@@ -23,6 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zstp.campus.ui.common.cdsTap
+import com.zstp.campus.ui.jw.JwPrimaryPill
+import com.zstp.campus.ui.jw.JwViewModel
+import com.zstp.campus.ui.jw.ScheduleGrid
+import com.zstp.campus.ui.jw.ScheduleUiState
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
 import com.zstp.campus.ui.theme.cds.CdsPill
@@ -37,7 +42,7 @@ import java.time.temporal.TemporalAdjusters
 private val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
 
 @Composable
-fun ScheduleScreen() {
+fun ScheduleScreen(vm: JwViewModel) {
     val c = cdsColors
     val today = remember { LocalDate.now() }
     val monday = remember(today) {
@@ -48,6 +53,7 @@ fun ScheduleScreen() {
         "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
         "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
     )[today.monthValue - 1]
+    val state = vm.scheduleState
 
     Column(
         Modifier
@@ -64,11 +70,18 @@ fun ScheduleScreen() {
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
-            CdsPill(text = "未导入", color = c.warning)
+            when (state) {
+                is ScheduleUiState.Success -> CdsPill(text = "第 ${vm.week} 周", color = c.brand)
+                ScheduleUiState.Loading -> CdsPill(text = "导入中", color = c.warning)
+                else -> CdsPill(text = "未导入", color = c.warning)
+            }
         }
         Spacer(Modifier.height(CdsSpace.xs))
         Text(
-            text = "第 1 周 · 2026-2027 学年 第 1 学期",
+            text = when (state) {
+                is ScheduleUiState.Success -> "${state.term.label} · ${state.slots.size} 条课程"
+                else -> "整学期课表 · 正方教务"
+            },
             color = c.inkSecondary,
             fontSize = CdsType.bodySm,
         )
@@ -133,27 +146,140 @@ fun ScheduleScreen() {
         }
 
         Spacer(Modifier.height(CdsSpace.lg))
-        CdsCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "整学期课表",
-                color = c.ink,
-                fontSize = CdsType.title,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(CdsSpace.sm))
-            Text(
-                text = "从正方教务一次导入全学期课程后，这里会显示周课表：单双周、非本周淡化、左右滑切换周次，不再逐周请求教务。",
-                color = c.inkSecondary,
-                fontSize = CdsType.body,
-                lineHeight = 20.sp,
-            )
-            Spacer(Modifier.height(CdsSpace.lg))
-            Row(horizontalArrangement = Arrangement.spacedBy(CdsSpace.sm)) {
-                CdsPill(text = "整学期一次导入", color = c.brand)
-                CdsPill(text = "单双周", color = c.success)
-                CdsPill(text = "非本周淡化", color = c.muted)
+        when (state) {
+            ScheduleUiState.Empty -> CdsCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "尚未导入课表",
+                    color = c.ink,
+                    fontSize = CdsType.titleLg,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(CdsSpace.sm))
+                Text(
+                    text = "从正方教务一次导入全学期课程，之后按周查看，不再重复请求教务。",
+                    color = c.inkSecondary,
+                    fontSize = CdsType.body,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(CdsSpace.lg))
+                JwPrimaryPill(text = "导入教务课表", onClick = { vm.importSchedule() })
+            }
+
+            ScheduleUiState.Loading -> CdsCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "正在从正方教务导入全学期课表…",
+                    color = c.inkSecondary,
+                    fontSize = CdsType.body,
+                )
+            }
+
+            ScheduleUiState.NeedsLogin -> CdsCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "登录状态已失效",
+                    color = c.ink,
+                    fontSize = CdsType.titleLg,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(CdsSpace.sm))
+                Text(
+                    text = "重新登录教务后重新导入课表。",
+                    color = c.inkSecondary,
+                    fontSize = CdsType.body,
+                )
+                Spacer(Modifier.height(CdsSpace.lg))
+                JwPrimaryPill(text = "登录教务", onClick = { vm.openLogin { vm.importSchedule() } })
+            }
+
+            is ScheduleUiState.Error -> CdsCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "导入失败",
+                    color = c.ink,
+                    fontSize = CdsType.titleLg,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(CdsSpace.sm))
+                Text(
+                    text = state.message,
+                    color = c.inkSecondary,
+                    fontSize = CdsType.body,
+                )
+                Spacer(Modifier.height(CdsSpace.lg))
+                JwPrimaryPill(text = "重试", onClick = { vm.importSchedule() })
+            }
+
+            is ScheduleUiState.Success -> {
+                val maxWeek = remember(state.slots) {
+                    state.slots.flatMap { it.weeks }.maxOrNull() ?: 16
+                }.coerceAtLeast(1)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WeekStepButton(label = "−", enabled = vm.week > 1) { vm.selectWeek(vm.week - 1) }
+                    Spacer(Modifier.size(CdsSpace.sm))
+                    Text(
+                        text = "第 ${vm.week} 周 / 共 $maxWeek 周",
+                        color = c.ink,
+                        fontSize = CdsType.body,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.size(CdsSpace.sm))
+                    WeekStepButton(label = "+", enabled = vm.week < maxWeek) { vm.selectWeek(vm.week + 1) }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "重新导入",
+                        color = c.brand,
+                        fontSize = CdsType.bodySm,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(CdsRadius.pill))
+                            .cdsTap(onTap = { vm.importSchedule() })
+                            .padding(horizontal = CdsSpace.sm, vertical = CdsSpace.xs),
+                    )
+                }
+                Spacer(Modifier.height(CdsSpace.sm))
+                if (state.slots.isEmpty()) {
+                    CdsCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "这个学期还没有课表数据",
+                            color = c.inkSecondary,
+                            fontSize = CdsType.body,
+                        )
+                    }
+                } else {
+                    ScheduleGrid(
+                        slots = state.slots,
+                        week = vm.week,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    Text(
+                        text = "非本周课程已淡化显示；左右切换周次只改本地数据，不重复请求教务。",
+                        color = c.muted,
+                        fontSize = CdsType.caption,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(CdsSpace.xxl))
+    }
+}
+
+@Composable
+private fun WeekStepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = cdsColors
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(CdsRadius.pill))
+            .background(if (enabled) c.s2 else c.s1)
+            .cdsTap(enabled = enabled, onTap = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) c.brand else c.muted,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }

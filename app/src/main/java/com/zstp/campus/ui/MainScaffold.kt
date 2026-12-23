@@ -1,5 +1,6 @@
 package com.zstp.campus.ui
 
+import android.app.Application
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -20,8 +21,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zstp.campus.ui.common.CdsLiquidTabBar
 import com.zstp.campus.ui.common.CdsTabItem
+import com.zstp.campus.ui.jw.JwLoginDialog
+import com.zstp.campus.ui.jw.JwViewModel
 import com.zstp.campus.ui.screens.LifeScreen
 import com.zstp.campus.ui.screens.MineScreen
 import com.zstp.campus.ui.screens.ScheduleScreen
@@ -43,7 +50,15 @@ private val mainTabs = MainTab.entries.map { CdsTabItem(it.label, it.icon) }
 @Composable
 fun MainScaffold() {
     val c = cdsColors
+    val app = LocalContext.current.applicationContext as Application
+    val vm: JwViewModel = viewModel(
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = JwViewModel(app) as T
+        },
+    )
     var tab by remember { mutableStateOf(MainTab.Today) }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -59,9 +74,9 @@ fun MainScaffold() {
                 .fillMaxWidth(),
         ) { current ->
             when (current) {
-                MainTab.Today -> TodayScreen()
-                MainTab.Schedule -> ScheduleScreen()
-                MainTab.Study -> StudyScreen()
+                MainTab.Today -> TodayScreen(vm)
+                MainTab.Schedule -> ScheduleScreen(vm)
+                MainTab.Study -> StudyScreen(vm)
                 MainTab.Life -> LifeScreen()
                 MainTab.Mine -> MineScreen()
             }
@@ -71,5 +86,9 @@ fun MainScaffold() {
             selectedIndex = tab.ordinal,
             onSelect = { index -> tab = MainTab.entries[index] },
         )
+    }
+
+    if (vm.loginVisible) {
+        JwLoginDialog(vm)
     }
 }
