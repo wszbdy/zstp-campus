@@ -1,5 +1,16 @@
 # 下载
 
+## v0.5.1
+
+`app-release-v0.5.1.apk`（minSdk 26 / Android 8.0+，R8 压缩，本地 debug 证书签名，可直接覆盖旧版本安装）。
+
+更新内容：
+
+- 应用名称由「火大校园」改为 `TorchCat`（同步更新桌面名称、关于页与 README）。
+- 新增 `TorchCat` 橙猫火焰尾启动图标（含 Android 8.0+ 自适应图标及多密度传统/圆形图标）。
+
+安装：`adb install -r app-release-v0.5.1.apk`。
+
 ## v0.5.0
 
 `app-release-v0.5.0.apk`（约 1.5 MB，minSdk 26 / Android 8.0+，R8 压缩，本地 debug 证书签名，可直接覆盖旧版本安装）。
