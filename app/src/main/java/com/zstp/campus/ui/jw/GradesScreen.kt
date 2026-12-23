@@ -40,9 +40,9 @@ import java.util.Locale
 fun GradesScreen(vm: JwViewModel, onBack: () -> Unit) {
     val c = cdsColors
     val terms = vm.terms
-    val selectedTerm: JwTerm = vm.gradeTerm ?: terms.first()
+    val selectedTerm: JwTerm = vm.gradeTerm ?: vm.defaultGradeTerm
     LaunchedEffect(Unit) {
-        if (vm.gradesState is GradesUiState.Empty) vm.loadGrades(terms.first())
+        if (vm.gradesState is GradesUiState.Empty) vm.loadGrades(vm.defaultGradeTerm)
     }
     Column(
         Modifier

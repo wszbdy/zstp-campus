@@ -14,6 +14,12 @@ data class ScheduleBundle(
     val calendar: SemesterCalendar,
 )
 
+/** Optional timetable metadata that can be refreshed without re-importing the whole schedule. */
+data class ScheduleMeta(
+    val periodTimes: Map<Int, PeriodTime>?,
+    val calendar: SemesterCalendar?,
+)
+
 /** Combines the Zhengfang client, cookie store and pure parsers. */
 class JwRepository(context: Context) {
     private val store = JwStore(context)
@@ -22,9 +28,30 @@ class JwRepository(context: Context) {
 
     val account: String get() = store.account
     val hasSession: Boolean get() = !cookieJar.isEmpty()
+    var lastSelectedWeek: Int?
+        get() = store.lastSelectedWeek
+        set(value) {
+            store.lastSelectedWeek = value
+        }
 
     fun rememberAccount(account: String) {
         store.account = account
+    }
+
+    private suspend fun fetchMetaRaw(term: JwTerm): Pair<String?, String?> {
+        val periodRaw = (client.fetchPeriodTimesRaw(term) as? JwApiResult.Ok)?.value
+        val calendarRaw = (client.fetchCalendarRaw(term) as? JwApiResult.Ok)?.value
+        return periodRaw to calendarRaw
+    }
+
+    /** Fetches 节次作息 + 校历 without touching the cached timetable; used when cache lacks them. */
+    suspend fun refreshScheduleMeta(term: JwTerm): ScheduleMeta? {
+        val (periodRaw, calendarRaw) = fetchMetaRaw(term)
+        if (periodRaw == null && calendarRaw == null) return null
+        store.saveScheduleMeta(periodRaw, calendarRaw)
+        val times = periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() }
+        val calendar = calendarRaw?.let(::parseSemesterCalendar)
+        return ScheduleMeta(times, calendar)
     }
 
     suspend fun login(username: String, password: String, captcha: String?): LoginOutcome {
@@ -45,11 +72,16 @@ class JwRepository(context: Context) {
             is JwApiResult.Ok -> {
                 val slots = parseTimetable(raw.value)
                 // 节次作息 and 校历 are optional metadata: never fail the import because of them.
-                val periodRaw = (client.fetchPeriodTimesRaw(term) as? JwApiResult.Ok)?.value
-                val calendarRaw = (client.fetchCalendarRaw(term) as? JwApiResult.Ok)?.value
+                val (periodRaw, calendarRaw) = fetchMetaRaw(term)
                 store.saveScheduleRaw(term, raw.value, System.currentTimeMillis(), periodRaw, calendarRaw)
                 val times = periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() } ?: periodTimes
-                val calendar = calendarRaw?.let(::parseSemesterCalendar) ?: SemesterCalendar(null, null)
+                val baseCal = calendarRaw?.let(::parseSemesterCalendar) ?: SemesterCalendar(null, null)
+                val fallbackStart = parseStartDateFromSchedule(raw.value)
+                val calendar = if (baseCal.startDate == null && fallbackStart != null) {
+                    baseCal.copy(startDate = fallbackStart)
+                } else {
+                    baseCal
+                }
                 JwResult.Ok(ScheduleBundle(slots, times, calendar))
             }
             JwApiResult.NeedsLogin -> JwResult.NeedsLogin

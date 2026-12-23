@@ -1,13 +1,6 @@
 package com.zstp.campus.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,19 +11,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.jw.JwPrimaryPill
 import com.zstp.campus.ui.jw.JwViewModel
@@ -275,49 +272,39 @@ fun ScheduleScreen(vm: JwViewModel) {
                         )
                     }
                 } else {
-                    Box(
+                    val gridPeriods = (maxOf(10, state.slots.maxOfOrNull { it.endPeriod } ?: 10)).coerceAtMost(12)
+                    val gridHeight = 58.dp * gridPeriods
+                    val pagerState = rememberPagerState(
+                        initialPage = (vm.week - 1).coerceIn(0, maxWeek - 1),
+                        pageCount = { maxWeek },
+                    )
+                    // Pager page <-> view-model week (finger-following drag, half-way preview, fling).
+                    LaunchedEffect(pagerState) {
+                        snapshotFlow { pagerState.currentPage }
+                            .distinctUntilChanged()
+                            .collect { page -> vm.selectWeek(page + 1) }
+                    }
+                    LaunchedEffect(vm.week, maxWeek) {
+                        val target = (vm.week - 1).coerceIn(0, maxWeek - 1)
+                        if (!pagerState.isScrollInProgress && pagerState.currentPage != target) {
+                            pagerState.animateScrollToPage(target)
+                        }
+                    }
+                    HorizontalPager(
+                        state = pagerState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pointerInput(state.slots.size, maxWeek, vm.week) {
-                                val threshold = 64.dp.toPx()
-                                var total = 0f
-                                detectHorizontalDragGestures(
-                                    onDragStart = { total = 0f },
-                                    onDragCancel = { total = 0f },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        total += dragAmount
-                                        change.consume()
-                                    },
-                                    onDragEnd = {
-                                        if (total <= -threshold) {
-                                            vm.selectWeek((vm.week + 1).coerceAtMost(maxWeek))
-                                        } else if (total >= threshold) {
-                                            vm.selectWeek((vm.week - 1).coerceAtLeast(1))
-                                        }
-                                    },
-                                )
-                            },
-                    ) {
-                        AnimatedContent(
-                            targetState = vm.week,
-                            transitionSpec = {
-                                if (targetState > initialState) {
-                                    (slideInHorizontally { it / 2 } + fadeIn()) togetherWith
-                                        (slideOutHorizontally { -it / 2 } + fadeOut())
-                                } else {
-                                    (slideInHorizontally { -it / 2 } + fadeIn()) togetherWith
-                                        (slideOutHorizontally { it / 2 } + fadeOut())
-                                }
-                            },
-                            label = "week-grid",
-                        ) { week ->
-                            ScheduleGrid(
-                                slots = state.slots,
-                                week = week,
-                                times = state.periodTimes,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                            .height(gridHeight),
+                        beyondViewportPageCount = 1,
+                    ) { page ->
+                        ScheduleGrid(
+                            slots = state.slots,
+                            week = page + 1,
+                            times = state.periodTimes,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(gridHeight),
+                        )
                     }
                     Spacer(Modifier.height(CdsSpace.sm))
                     val hint = if (vm.currentWeek != null && vm.week != vm.currentWeek) {

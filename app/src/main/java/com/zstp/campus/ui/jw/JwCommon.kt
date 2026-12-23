@@ -1,7 +1,9 @@
 package com.zstp.campus.ui.jw
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -118,13 +120,16 @@ fun JwTermChips(
     onSelect: (com.zstp.campus.data.jw.JwTerm) -> Unit,
 ) {
     val c = cdsColors
+    // horizontalScroll is required: without it Row measures the last chip with the remaining
+    // (tiny) width, wrapping its label into ~17 lines and inflating the whole row height.
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(vertical = CdsSpace.xs),
         horizontalArrangement = Arrangement.spacedBy(CdsSpace.sm),
     ) {
-        terms.take(3).forEach { term ->
+        terms.take(5).forEach { term ->
             val isSelected = term == selected
             Box(
                 modifier = Modifier
@@ -138,6 +143,8 @@ fun JwTermChips(
                     color = if (isSelected) c.onBrand else c.inkSecondary,
                     fontSize = CdsType.caption,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

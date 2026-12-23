@@ -130,12 +130,18 @@ fun parseSemesterCalendar(json: String): SemesterCalendar {
     var maxWeek = 0
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
-        val weekText = o.optString("zs").ifBlank { o.optString("zsmc") }
+        val weekText = listOf("zs", "zsmc", "zc", "zcmc")
+            .map { o.optString(it, "") }
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
         val week = weekText.filter { it.isDigit() }.toIntOrNull() ?: continue
         if (week <= 0) continue
         if (week > maxWeek) maxWeek = week
         if (week == 1) {
-            val dateText = listOf("rq", "zcrq", "ksrq").map { o.optString(it, "") }.firstOrNull { it.isNotBlank() }.orEmpty()
+            val dateText = listOf("rq", "zcrq", "ksrq", "zcsj")
+                .map { o.optString(it, "") }
+                .firstOrNull { it.isNotBlank() }
+                .orEmpty()
             start = parseDate(dateText) ?: start
         }
     }
@@ -148,6 +154,7 @@ private fun parseDate(text: String): LocalDate? {
         Regex("(\\d{4})-(\\d{1,2})-(\\d{1,2})"),
         Regex("(\\d{4})/(\\d{1,2})/(\\d{1,2})"),
         Regex("(\\d{4})\\.(\\d{1,2})\\.(\\d{1,2})"),
+        Regex("(\\d{4})(\\d{2})(\\d{2})"),
     )
     for (p in patterns) {
         val m = p.find(s) ?: continue
@@ -155,6 +162,21 @@ private fun parseDate(text: String): LocalDate? {
             LocalDate.of(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
         }.getOrNull()
         if (d != null) return d
+    }
+    return null
+}
+
+/**
+ * Fallback for deployments where the timetable response's `xsxx` object carries the semester
+ * start date (e.g. XQKSRQ / KSRQ). Returns null when no date field is present.
+ */
+fun parseStartDateFromSchedule(json: String): LocalDate? {
+    val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+    val xsxx = root.optJSONObject("xsxx") ?: return null
+    val keys = listOf("XQKSRQ", "xqksrq", "KSRQ", "ksrq", "XQKSSJ", "xqkssj", "XQKSRSJ", "xqksrsj", "kssj")
+    for (key in keys) {
+        val value = xsxx.optString(key, "").trim()
+        if (value.isNotBlank()) parseDate(value)?.let { return it }
     }
     return null
 }

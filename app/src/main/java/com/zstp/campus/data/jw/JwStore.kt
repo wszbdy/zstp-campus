@@ -17,6 +17,13 @@ class JwStore(context: Context) {
             prefs.edit().putString("account", value).apply()
         }
 
+    /** Last week the user was viewing; only a fallback when the 校历 start date is unavailable. */
+    var lastSelectedWeek: Int?
+        get() = prefs.getInt("last_week", -1).takeIf { it > 0 }
+        set(value) {
+            prefs.edit().putInt("last_week", value ?: 0).apply()
+        }
+
     fun saveCookies(cookies: List<Cookie>) {
         val arr = JSONArray()
         cookies.forEach { c ->
@@ -72,6 +79,13 @@ class JwStore(context: Context) {
             .putInt("schedule_xn", term.xn)
             .putInt("schedule_xq", term.xq)
             .putLong("schedule_at", fetchedAt)
+        if (periodRaw != null) editor.putString("period_raw", periodRaw)
+        if (calendarRaw != null) editor.putString("calendar_raw", calendarRaw)
+        editor.apply()
+    }
+
+    fun saveScheduleMeta(periodRaw: String?, calendarRaw: String?) {
+        val editor = prefs.edit()
         if (periodRaw != null) editor.putString("period_raw", periodRaw)
         if (calendarRaw != null) editor.putString("calendar_raw", calendarRaw)
         editor.apply()

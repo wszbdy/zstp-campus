@@ -18,11 +18,13 @@ import com.zstp.campus.data.jw.JwResult
 import com.zstp.campus.data.jw.JwTerm
 import com.zstp.campus.data.jw.LoginOutcome
 import com.zstp.campus.data.jw.PeriodTime
+import com.zstp.campus.data.jw.ScheduleMeta
 import com.zstp.campus.data.jw.SemesterCalendar
 import com.zstp.campus.data.jw.academicTermOf
 import com.zstp.campus.data.jw.currentTeachingWeek
 import com.zstp.campus.data.jw.parsePeriodTimes
 import com.zstp.campus.data.jw.parseSemesterCalendar
+import com.zstp.campus.data.jw.parseStartDateFromSchedule
 import com.zstp.campus.data.jw.parseTimetable
 import com.zstp.campus.data.jw.periodTimes
 import com.zstp.campus.data.jw.recentTerms
@@ -80,8 +82,18 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = JwRepository(app)
     private val today: LocalDate = LocalDate.now()
 
-    val terms: List<JwTerm> = recentTerms(today)
     val currentTerm: JwTerm = academicTermOf(today)
+    val defaultGradeTerm: JwTerm = com.zstp.campus.data.jw.previousTerm(currentTerm)
+
+    /** Term chips, newest first, including the in-progress term. */
+    val terms: List<JwTerm> = buildList {
+        add(currentTerm)
+        var t = defaultGradeTerm
+        repeat(4) {
+            add(t)
+            t = com.zstp.campus.data.jw.previousTerm(t)
+        }
+    }
 
     var loggedIn by mutableStateOf(repo.hasSession)
         private set
@@ -117,7 +129,13 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         repo.cachedSchedule()?.let { cached ->
             val slots = parseTimetable(cached.raw)
             val times = cached.periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() } ?: periodTimes
-            val calendar = cached.calendarRaw?.let(::parseSemesterCalendar)
+            val originalCalendar = cached.calendarRaw?.let(::parseSemesterCalendar)
+            val fallbackStart = parseStartDateFromSchedule(cached.raw)
+            val calendar = when {
+                originalCalendar?.startDate != null -> originalCalendar
+                fallbackStart != null -> SemesterCalendar(fallbackStart, originalCalendar?.totalWeeks)
+                else -> originalCalendar
+            }
             scheduleState = ScheduleUiState.Success(
                 term = cached.term,
                 slots = slots,
@@ -126,16 +144,53 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
                 periodTimes = times,
                 calendar = calendar,
             )
-            currentWeek = calendar?.startDate?.let { start ->
-                val maxWeek = slots.flatMap { it.weeks }.maxOrNull() ?: calendar.totalWeeks ?: 20
-                currentTeachingWeek(today, start).coerceIn(1, maxWeek.coerceAtLeast(1))
+            val maxWeek = maxWeekOf(slots, calendar)
+            currentWeek = computeCurrentWeek(slots, calendar)
+            // Today/课表 follow the week the user last swiped to; the date-derived current week is
+            // only the first-launch default and the reference for the "非本周" badge.
+            week = (repo.lastSelectedWeek ?: currentWeek ?: 1).coerceIn(1, maxWeek)
+            // Old caches (before v0.2.1) lack 校历/作息: refresh them in the background so the
+            // app opens on the real current week without forcing a re-import.
+            if (calendar?.startDate == null && loggedIn) {
+                viewModelScope.launch {
+                    repo.refreshScheduleMeta(cached.term)?.let { applyMeta(it) }
+                }
             }
-            currentWeek?.let { week = it }
+        }
+    }
+
+    private fun maxWeekOf(slots: List<CourseSlot>, calendar: SemesterCalendar?): Int =
+        (slots.flatMap { it.weeks }.maxOrNull() ?: calendar?.totalWeeks ?: 20).coerceAtLeast(1)
+
+    private fun computeCurrentWeek(slots: List<CourseSlot>, calendar: SemesterCalendar?): Int? {
+        val start = calendar?.startDate ?: return null
+        return currentTeachingWeek(today, start).coerceIn(1, maxWeekOf(slots, calendar))
+    }
+
+    private fun applyMeta(meta: ScheduleMeta) {
+        val cur = scheduleState as? ScheduleUiState.Success ?: return
+        val calendar = meta.calendar ?: cur.calendar
+        scheduleState = cur.copy(
+            periodTimes = meta.periodTimes ?: cur.periodTimes,
+            calendar = calendar,
+        )
+        computeCurrentWeek(cur.slots, calendar)?.let { computed ->
+            currentWeek = computed
+            // Only default to the date-derived week when the user has not chosen a week yet.
+            if (repo.lastSelectedWeek == null) {
+                week = computed
+                repo.lastSelectedWeek = computed
+            }
         }
     }
 
     fun selectWeek(value: Int) {
-        week = value.coerceAtLeast(1)
+        val maxWeek = when (val s = scheduleState) {
+            is ScheduleUiState.Success -> maxWeekOf(s.slots, s.calendar)
+            else -> Int.MAX_VALUE
+        }
+        week = value.coerceIn(1, maxWeek.coerceAtLeast(1))
+        repo.lastSelectedWeek = week
     }
 
     fun openLogin(onSuccess: (() -> Unit)? = null) {
@@ -196,13 +251,11 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
                 is JwResult.Ok -> {
                     val bundle = result.value
                     val slots = bundle.slots
-                    val maxWeek = (slots.flatMap { it.weeks }.maxOrNull() ?: bundle.calendar.totalWeeks ?: 16)
-                        .coerceAtLeast(1)
-                    val computedWeek = bundle.calendar.startDate?.let { start ->
-                        currentTeachingWeek(today, start).coerceIn(1, maxWeek)
-                    }
+                    val maxWeek = maxWeekOf(slots, bundle.calendar)
+                    val computedWeek = computeCurrentWeek(slots, bundle.calendar)
                     currentWeek = computedWeek
                     week = computedWeek ?: 1
+                    repo.lastSelectedWeek = week
                     scheduleState = ScheduleUiState.Success(
                         term = currentTerm,
                         slots = slots,
@@ -220,7 +273,7 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadGrades(term: JwTerm = gradeTerm ?: terms.first()) {
+    fun loadGrades(term: JwTerm = gradeTerm ?: defaultGradeTerm) {
         gradeTerm = term
         if (!loggedIn) {
             openLogin { loadGrades(term) }
@@ -270,6 +323,7 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         examsState = ExamsUiState.Empty
         scheduleState = ScheduleUiState.Empty
         currentWeek = null
+        repo.lastSelectedWeek = null
         gradeTerm = null
         examTerm = null
     }

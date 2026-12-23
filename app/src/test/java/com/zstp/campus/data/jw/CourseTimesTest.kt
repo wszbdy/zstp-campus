@@ -84,5 +84,19 @@ class CourseTimesTest {
         val short = parseSemesterCalendar("""[{"zs":"1","rq":"2026/09/01"}]""")
         assertEquals(LocalDate.of(2026, 9, 1), short.startDate)
         assertNull(short.totalWeeks)
+        // rq range "start/end" and alternate week keys
+        val range = parseSemesterCalendar("""[{"zc":"1","rq":"2026-09-01/2026-09-07"},{"zc":"18","rq":"2026-12-29/2027-01-04"}]""")
+        assertEquals(LocalDate.of(2026, 9, 1), range.startDate)
+        assertEquals(18, range.totalWeeks)
+    }
+
+    @Test
+    fun parsesStartDateFallbackFromSchedule() {
+        assertEquals(
+            LocalDate.of(2026, 9, 1),
+            parseStartDateFromSchedule("""{"kbList":[],"xsxx":{"XH":"1","XQKSRQ":"2026-09-01 00:00:00"}}"""),
+        )
+        assertNull(parseStartDateFromSchedule("""{"kbList":[],"xsxx":{"XH":"1"}}"""))
+        assertNull(parseStartDateFromSchedule("""{"kbList":[]}"""))
     }
 }
