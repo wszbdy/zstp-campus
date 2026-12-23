@@ -122,7 +122,7 @@ fun MineScreen(vm: JwViewModel) {
             MineRow(
                 icon = Icons.Outlined.Info,
                 title = "关于",
-                subtitle = if (version.isBlank()) "火大校园" else "火大校园 v$version",
+                subtitle = if (version.isBlank()) "TorchCat" else "TorchCat v$version",
                 onClick = { dialog = "about" },
             )
             MineRow(
@@ -160,7 +160,7 @@ fun MineScreen(vm: JwViewModel) {
 
         "about" -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("火大校园") },
+            title = { Text("TorchCat") },
             text = {
                 Text(
                     "版本 ${if (version.isBlank()) "—" else version}\n" +
