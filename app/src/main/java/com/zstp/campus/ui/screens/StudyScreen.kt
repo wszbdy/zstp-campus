@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Translate
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zstp.campus.ui.common.CdsRoute
 import com.zstp.campus.ui.jw.CetScreen
-import com.zstp.campus.ui.jw.ExamsScreen
 import com.zstp.campus.ui.jw.GradesScreen
 import com.zstp.campus.ui.jw.JwViewModel
 import com.zstp.campus.ui.theme.cds.CdsCard
@@ -47,7 +45,6 @@ import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 
 private const val ROUTE_GRADES = "grades"
-private const val ROUTE_EXAMS = "exams"
 private const val ROUTE_CET = "cet"
 
 @Composable
@@ -60,7 +57,6 @@ fun StudyScreen(vm: JwViewModel) {
         CdsRoute(key = route) {
             when (route) {
                 ROUTE_GRADES -> GradesScreen(vm) { route = null }
-                ROUTE_EXAMS -> ExamsScreen(vm) { route = null }
                 ROUTE_CET -> CetScreen { route = null }
             }
         }
@@ -83,7 +79,7 @@ fun StudyScreen(vm: JwViewModel) {
         )
         Spacer(Modifier.height(CdsSpace.xs))
         Text(
-            text = "成绩、考试与四六级",
+            text = "成绩与四六级",
             color = c.inkSecondary,
             fontSize = CdsType.bodySm,
         )
@@ -98,14 +94,6 @@ fun StudyScreen(vm: JwViewModel) {
         )
         Spacer(Modifier.height(CdsSpace.md))
         StudyEntry(
-            icon = Icons.AutoMirrored.Outlined.EventNote,
-            tint = c.success,
-            title = "考试安排",
-            subtitle = "考试时间 · 地点 · 座位",
-            onClick = { route = ROUTE_EXAMS },
-        )
-        Spacer(Modifier.height(CdsSpace.md))
-        StudyEntry(
             icon = Icons.Outlined.Translate,
             tint = c.accent,
             title = "四六级",
@@ -115,7 +103,7 @@ fun StudyScreen(vm: JwViewModel) {
 
         Spacer(Modifier.height(CdsSpace.xl))
         Text(
-            text = "成绩与考试走正方教务同一登录态；四六级走官方网页查询，只保存准考证号。",
+            text = "成绩走正方教务同一登录态；四六级走官方网页查询，只保存准考证号。",
             color = c.muted,
             fontSize = CdsType.bodySm,
             lineHeight = 18.sp,

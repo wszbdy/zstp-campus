@@ -16,10 +16,19 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zstp.campus.data.jw.currentTeachingWeek
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.jw.JwPrimaryPill
@@ -41,24 +51,35 @@ import com.zstp.campus.ui.theme.cds.CdsSpace
 import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
 private val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleScreen(vm: JwViewModel) {
     val c = cdsColors
     val today = remember { LocalDate.now() }
-    val monday = remember(today) {
-        today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val state = vm.scheduleState
+    val success = state as? ScheduleUiState.Success
+    val calendarStart = success?.calendar?.startDate
+    // Header dates follow the week being viewed when the 校历 start date is known.
+    val weekStart = remember(today, calendarStart, vm.week, success?.term) {
+        if (calendarStart != null) {
+            calendarStart.plusDays(((vm.week - 1) * 7).toLong())
+        } else {
+            today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        }
     }
-    val days = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
+    val days = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
     val monthAbbr = listOf(
         "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
         "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
-    )[today.monthValue - 1]
-    val state = vm.scheduleState
+    )[weekStart.monthValue - 1]
+    var showCalendar by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -108,14 +129,18 @@ fun ScheduleScreen(vm: JwViewModel) {
             ),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Leftmost month block, matching the week header rhythm.
+                // Leftmost month block; tapping opens the calendar to jump to a date's week.
                 Column(
-                    modifier = Modifier.size(width = 44.dp, height = 44.dp),
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 44.dp)
+                        .clip(RoundedCornerShape(CdsRadius.lg))
+                        .cdsTap(onTap = { showCalendar = true })
+                        .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        text = today.monthValue.toString(),
+                        text = weekStart.monthValue.toString(),
                         color = c.ink,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
@@ -278,15 +303,17 @@ fun ScheduleScreen(vm: JwViewModel) {
                         initialPage = (vm.week - 1).coerceIn(0, maxWeek - 1),
                         pageCount = { maxWeek },
                     )
-                    // Pager page <-> view-model week (finger-following drag, half-way preview, fling).
+                    // Pager <-> view-model week. Only follow settledPage: feeding currentPage back
+                    // during a programmatic animateScrollToPage cancels the animation mid-flight and
+                    // lands one week before the target ("回到本周" needed two taps).
                     LaunchedEffect(pagerState) {
-                        snapshotFlow { pagerState.currentPage }
+                        snapshotFlow { pagerState.settledPage }
                             .distinctUntilChanged()
                             .collect { page -> vm.selectWeek(page + 1) }
                     }
                     LaunchedEffect(vm.week, maxWeek) {
                         val target = (vm.week - 1).coerceIn(0, maxWeek - 1)
-                        if (!pagerState.isScrollInProgress && pagerState.currentPage != target) {
+                        if (pagerState.settledPage != target) {
                             pagerState.animateScrollToPage(target)
                         }
                     }
@@ -321,6 +348,47 @@ fun ScheduleScreen(vm: JwViewModel) {
             }
         }
         Spacer(Modifier.height(CdsSpace.xxl))
+    }
+
+    if (showCalendar) {
+        val startDate = calendarStart
+        if (startDate == null) {
+            AlertDialog(
+                onDismissRequest = { showCalendar = false },
+                confirmButton = {
+                    TextButton(onClick = { showCalendar = false }) { Text("知道了") }
+                },
+                title = { Text("还没有校历数据") },
+                text = { Text("需要先重新导入一次课表以获取校历，才能按日期定位周次。") },
+            )
+        } else {
+            val maxWeek = remember(success?.slots, success?.calendar) {
+                val fromSlots = success?.slots?.flatMap { it.weeks }?.maxOrNull()
+                (fromSlots ?: success?.calendar?.totalWeeks ?: 20).coerceAtLeast(1)
+            }
+            val pickerState = rememberDatePickerState(
+                initialSelectedDateMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            )
+            DatePickerDialog(
+                onDismissRequest = { showCalendar = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val millis = pickerState.selectedDateMillis
+                        if (millis != null) {
+                            val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                            val target = currentTeachingWeek(picked, startDate).coerceIn(1, maxWeek)
+                            vm.selectWeek(target)
+                        }
+                        showCalendar = false
+                    }) { Text("跳到该周") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCalendar = false }) { Text("取消") }
+                },
+            ) {
+                DatePicker(state = pickerState, showModeToggle = false)
+            }
+        }
     }
 }
 
