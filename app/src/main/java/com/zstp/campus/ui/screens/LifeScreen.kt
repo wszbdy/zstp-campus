@@ -16,9 +16,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +66,8 @@ fun LifeScreen(vm: PowerViewModel) {
     }
 
     val state = vm.state
+    // One in-app low-balance dialog per fetched reading; local notification is sent by the VM.
+    var alertedAt by remember { mutableStateOf(-1L) }
     Column(
         Modifier
             .fillMaxSize()
@@ -121,7 +129,7 @@ fun LifeScreen(vm: PowerViewModel) {
                     )
                     Spacer(Modifier.height(CdsSpace.md))
                     Text(
-                        text = "通过学校统一认证打开一卡通「电费充值」页，读取剩余电量（只读，不执行充值）。",
+                        text = "通过学校统一认证打开一卡通「电费充值」页，读取剩余电量（只读，不执行充值）。低于 10 度会弹窗并发送通知提醒。",
                         color = c.inkSecondary,
                         fontSize = CdsType.bodySm,
                         lineHeight = 18.sp,
@@ -236,6 +244,22 @@ fun LifeScreen(vm: PowerViewModel) {
             )
         }
         Spacer(Modifier.height(CdsSpace.xxl))
+    }
+
+    val success = state as? PowerUiState.Success
+    if (success != null && success.summary.low && success.updatedAt != alertedAt) {
+        AlertDialog(
+            onDismissRequest = { alertedAt = success.updatedAt },
+            title = { Text("电费余额偏低") },
+            text = {
+                Text(
+                    "当前剩余 ${formatKwh(success.kwh)} 度，已低于 10 度预警线，请尽快充值，避免宿舍断电。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { alertedAt = success.updatedAt }) { Text("知道了") }
+            },
+        )
     }
 }
 
