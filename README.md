@@ -71,6 +71,12 @@ APK 输出：`app/build/outputs/apk/release/app-release.apk`（release 默认用
 
 要求：macOS + Xcode 16（iOS 17 SDK）、XcodeGen（`brew install xcodegen`）。
 
+**当前进度（2026-12-24）**
+
+- 源码已完成：`ios/` 下为 SwiftUI 原生实现，包含 5 个 tab（今日课程、课表、学习、生活、我的）、正方教务登录/课表/成绩缓存/登录失效自动续登、宿舍电费 WKWebView、四六级、CoreBluetooth 蓝牙水控；账号密码用 iOS Keychain 保存。
+- 编译验证：GitHub Actions 的 macOS runner 上曾完成模拟器构建与 25 条 XCTest 全部通过；之后新增的登录失效自动续登（Keychain）与 RSA 单测等改动，因免费 macOS runner 容量排队超时尚未重新跑通，待 runner 恢复或用本地 Mac 验证。
+- 产物：**暂无 IPA**。尚未做 Apple 签名打包，也未上 TestFlight / App Store；要装到 iPhone 需在 macOS 的 Xcode 里配置 Apple 签名（免费 Apple ID 7 天有效需重签；付费 Apple Developer 账号可走 TestFlight / Ad Hoc）。
+
 ```bash
 cd ios
 xcodegen generate
@@ -80,8 +86,6 @@ xcodebuild -project TorchCat.xcodeproj -scheme TorchCat \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=latest' \
   CODE_SIGNING_ALLOWED=NO test
 ```
-
-安装到 iPhone 需要 Apple 签名：免费 Apple ID 在 Xcode 签名可直接装到登记设备（7 天有效，到期重签）；付费 Apple Developer 账号可用 TestFlight / Ad Hoc 分发。
 
 ## 数据与权限
 
