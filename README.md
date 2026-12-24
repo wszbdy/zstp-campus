@@ -1,6 +1,6 @@
 # TorchCat（zstp-campus）
 
-中山火炬职业技术学院（火炬职院）学生自制的 Android 校园助手，非学校官方项目。
+中山火炬职业技术学院（火炬职院）学生自制的 Android / iOS 校园助手，非学校官方项目。
 把课表、成绩、四六级、宿舍电费和蓝牙水控集中到一个 App：所有数据只保存在本机，无广告、无统计、不上传。
 
 ## 功能
@@ -21,22 +21,23 @@
 
 ## 技术栈
 
-- **语言**：Kotlin 2.4
-- **UI**：Jetpack Compose + Material 3 + 自建 CDS 设计 token；单 Activity 架构；液态玻璃底部导航栏
-- **架构**：MVVM（AndroidViewModel + 密封接口 UI 状态）+ Repository + 纯函数解析层
-- **异步**：Kotlin Coroutines / Flow
-- **网络**：OkHttp（Cookie 持久化）、WebView（学校统一认证 / 四六级官方查询页）
-- **蓝牙**：Android 原生 BLE（BluetoothLeScanner / BluetoothGatt，服务 0xf1f0）
-- **本地存储**：SharedPreferences（会话 Cookie、课表、成绩、电费历史、四六级结果）
+- **平台**：Android（Kotlin + Jetpack Compose，minSdk 26）与 iOS 17+（SwiftUI 原生，`ios/`）
+- **语言**：Kotlin 2.4（Android）/ Swift 5（iOS）
+- **UI**：Jetpack Compose + Material 3（Android）、SwiftUI（iOS），共用同一套 CDS 设计 token；液态玻璃底部导航栏
+- **架构**：MVVM（页面状态持有者 + 密封 / 枚举 UI 状态）+ Repository + 纯函数解析层
+- **异步**：Kotlin Coroutines / Flow（Android）、Swift Concurrency / Combine（iOS）
+- **网络**：OkHttp（Android）、URLSession（iOS）；WebView / WKWebView（学校统一认证 / 四六级官方查询页）
+- **蓝牙**：原生 BLE（Android BluetoothLeScanner / BluetoothGatt、iOS CoreBluetooth，服务 0xf1f0）
+- **本地存储**：SharedPreferences（Android）、UserDefaults（iOS）：会话 Cookie、课表、成绩、电费历史、四六级结果
 - **教务对接**：正方教务系统（RSA 加密登录，课表 / 成绩 / 校历 / 作息接口）
-- **构建**：Gradle 8.14（Kotlin DSL）+ AGP 8.13，compileSdk / targetSdk 36，minSdk 26（Android 8.0+）
-- **测试**：JUnit 4（解析器 / 节次时间 / 电费 / 水控协议固定样例）
-- **混淆与压缩**：R8，release 包约 1.5 MB
+- **构建**：Android 用 Gradle 8.14（Kotlin DSL）+ AGP 8.13，compileSdk / targetSdk 36；iOS 用 XcodeGen 生成 Xcode 工程
+- **测试**：JUnit 4（Android 28 条）、XCTest（iOS 26 条）：解析器 / 节次时间 / 电费 / 水控协议固定样例
+- **混淆与压缩**：Android 用 R8，release 包约 1.8 MB
 
 ## 项目结构
 
 ```
-app/src/main/java/com/zstp/campus/
+app/src/main/java/com/zstp/campus/   Android 客户端
   data/jw/      正方教务：登录、课表、成绩、校历、节次
   data/power/   电费页面解析、历史统计
   data/water/   常工电子蓝牙水控协议 + BLE 客户端
@@ -47,9 +48,15 @@ app/src/main/java/com/zstp/campus/
   ui/water/     蓝牙水控 UI
   ui/common/    液态玻璃底部栏、按压反馈、路由动效
   ui/theme/cds/ CDS 设计系统 token 与基础组件
+ios/                                 iOS 客户端（SwiftUI）
+  project.yml   XcodeGen 工程定义
+  TorchCat/     App / Theme / Models / Data / BLE / ViewModels / UI / Resources
+  TorchCatTests/  XCTest 固定样例
 ```
 
 ## 构建
+
+### Android
 
 要求：JDK 17、Android SDK Platform 36、Build-Tools 36.0.0。
 
@@ -60,10 +67,26 @@ app/src/main/java/com/zstp/campus/
 
 APK 输出：`app/build/outputs/apk/release/app-release.apk`（release 默认用本地 debug 证书签名，正式分发前请替换为自己的 keystore）。
 
+### iOS
+
+要求：macOS + Xcode 16（iOS 17 SDK）、XcodeGen（`brew install xcodegen`）。
+
+```bash
+cd ios
+xcodegen generate
+open TorchCat.xcodeproj        # 在 Xcode 里选择真机并配置签名运行
+# 或命令行模拟器构建 + 单测：
+xcodebuild -project TorchCat.xcodeproj -scheme TorchCat \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=latest' \
+  CODE_SIGNING_ALLOWED=NO test
+```
+
+安装到 iPhone 需要 Apple 签名：免费 Apple ID 在 Xcode 签名可直接装到登记设备（7 天有效，到期重签）；付费 Apple Developer 账号可用 TestFlight / Ad Hoc 分发。
+
 ## 数据与权限
 
 - 仅查询本人账号数据，不保存密码；不提供充值、支付、选课或修改数据功能。
-- 电费查询通过系统 WebView 完成学校统一认证；蓝牙水控需要「附近设备」权限（Android 12+）或位置权限（Android 11 及以下）并开启蓝牙。
+- 电费查询通过系统 WebView 完成学校统一认证；蓝牙水控需要「附近设备」权限（Android 12+）或位置权限（Android 11 及以下），iOS 需要蓝牙权限；两端均需开启蓝牙。
 - 所有数据只保存在本机，不上传服务器。
 - 蓝牙水控直接控制宿舍水控器开关并计费：用完请点「结束用水」，离开页面不会自动停水。
 
