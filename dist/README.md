@@ -1,5 +1,16 @@
 # 下载
 
+## v0.5.3
+
+`app-release-v0.5.3.apk`（minSdk 26 / Android 8.0+，R8 压缩，本地 debug 证书签名，可直接覆盖旧版本安装）。
+
+更新内容：
+
+- 更换启动图标为新版橙猫火焰尾图标（Android 自适应图标 + 多密度图标，iOS AppIcon 同步更新）。
+- README 改为居中 Logo + 徽章头部布局。
+
+安装：`adb install -r app-release-v0.5.3.apk`。
+
 ## v0.5.2
 
 `app-release-v0.5.2.apk`（minSdk 26 / Android 8.0+，R8 压缩，本地 debug 证书签名，可直接覆盖旧版本安装）。

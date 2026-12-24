@@ -1,7 +1,26 @@
-# TorchCat（zstp-campus）
+<div align="center">
+  <img src="docs/icon.png" width="200" alt="TorchCat" />
 
-中山火炬职业技术学院（火炬职院）学生自制的 Android / iOS 校园助手，非学校官方项目。
-把课表、成绩、四六级、宿舍电费和蓝牙水控集中到一个 App：所有数据只保存在本机，无广告、无统计、不上传。
+  <h1>TorchCat</h1>
+
+  <p>
+    <img src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-blue?style=flat-square" alt="platform" />
+    <img src="https://img.shields.io/github/downloads/wszbdy/zstp-campus/total?style=flat-square" alt="downloads" />
+    <img src="https://img.shields.io/github/v/release/wszbdy/zstp-campus?style=flat-square" alt="release" />
+  </p>
+
+  <p>🌟 点一下右上角的 Star，Github 主页就能收到软件更新通知了哦~</p>
+
+  <p>
+    <a href="#功能">功能</a> |
+    <a href="#数据来源">数据来源</a> |
+    <a href="#技术栈">技术栈</a> |
+    <a href="#构建">构建</a>
+  </p>
+
+  <p>中山火炬职业技术学院（火炬职院）学生自制的 Android / iOS 校园助手，非学校官方项目。<br />
+  把课表、成绩、四六级、宿舍电费和蓝牙水控集中到一个 App：所有数据只保存在本机，无广告、无统计、不上传。</p>
+</div>
 
 ## 功能
 
