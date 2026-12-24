@@ -39,7 +39,7 @@ struct LoginDialog: View {
                 Text("登录教务")
                     .font(.system(size: CdsType.titleLg, weight: .bold))
                     .foregroundStyle(c.ink)
-                Text("正方教务 · 只保存会话，不保存密码")
+                Text("正方教务 · 账号密码仅加密保存在本机，用于自动续登")
                     .font(.system(size: CdsType.caption))
                     .foregroundStyle(c.muted)
                     .padding(.top, 2)
@@ -159,7 +159,13 @@ struct LoginDialog: View {
             .padding(.horizontal, 24)
         }
         .onAppear {
-            if username.isEmpty { username = vm.account }
+            let saved = vm.savedLoginCredential()
+            if username.isEmpty {
+                username = saved?.username ?? vm.account
+            }
+            if password.isEmpty {
+                password = saved?.password ?? ""
+            }
         }
         .onChange(of: captchaStamp) { _, _ in
             captcha = ""

@@ -51,6 +51,16 @@ fun JwLoginDialog(vm: JwViewModel) {
     val loading = state is LoginUiState.Loading
     val shape = RoundedCornerShape(CdsRadius.composer)
 
+    LaunchedEffect(Unit) {
+        val saved = vm.savedLoginCredential()
+        if (username.isEmpty()) {
+            username = saved?.first?.takeIf { it.isNotBlank() } ?: vm.account
+        }
+        if (password.isEmpty()) {
+            password = saved?.second.orEmpty()
+        }
+    }
+
     LaunchedEffect(captchaState?.image) {
         if (captchaState != null) captcha = ""
     }
@@ -91,7 +101,7 @@ fun JwLoginDialog(vm: JwViewModel) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "正方教务 · 只保存会话，不保存密码",
+                    text = "正方教务 · 账号密码仅加密保存在本机，用于自动续登",
                     color = c.muted,
                     fontSize = CdsType.caption,
                 )

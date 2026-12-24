@@ -1,5 +1,17 @@
 # 下载
 
+## v0.5.2
+
+`app-release-v0.5.2.apk`（minSdk 26 / Android 8.0+，R8 压缩，本地 debug 证书签名，可直接覆盖旧版本安装）。
+
+更新内容：
+
+- 教务登录失效自动续登：点「重新导入」或今日课程右上角「+」导入课表时，若登录态失效，自动用本机保存的账号密码重新登录并继续导入。
+- 账号密码保存在本机（Android Keystore / iOS Keychain 加密存储）；主动退出教务登录会清除已保存密码。
+- 登录弹窗自动填充已保存的账号密码；iOS 端同步该逻辑。
+
+安装：`adb install -r app-release-v0.5.2.apk`。
+
 ## v0.5.1
 
 `app-release-v0.5.1.apk`（minSdk 26 / Android 8.0+，R8 压缩，本地 debug 证书签名，可直接覆盖旧版本安装）。

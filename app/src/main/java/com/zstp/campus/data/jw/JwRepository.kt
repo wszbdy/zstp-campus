@@ -23,6 +23,7 @@ data class ScheduleMeta(
 /** Combines the Zhengfang client, cookie store and pure parsers. */
 class JwRepository(context: Context) {
     private val store = JwStore(context)
+    private val credentials = JwCredentialStore(context)
     private val cookieJar = PersistentCookieJar(store)
     private val client = JwClient(cookieJar)
 
@@ -56,13 +57,19 @@ class JwRepository(context: Context) {
 
     suspend fun login(username: String, password: String, captcha: String?): LoginOutcome {
         val outcome = client.login(username, password, captcha)
-        if (outcome is LoginOutcome.Success) store.account = username
+        if (outcome is LoginOutcome.Success) {
+            store.account = username
+            credentials.save(username, password)
+        }
         return outcome
     }
+
+    fun loadCredentials(): Pair<String, String>? = credentials.load()
 
     fun logout() {
         cookieJar.clear()
         store.clearSession()
+        credentials.clear()
     }
 
     fun cachedSchedule(): CachedSchedule? = store.loadScheduleRaw()

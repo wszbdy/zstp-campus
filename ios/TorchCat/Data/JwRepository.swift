@@ -13,6 +13,7 @@ struct ScheduleMeta {
 
 final class JwRepository {
     private let store = JwStore()
+    private let credentials = JwCredentials()
     private let client = JwClient()
 
     var account: String { store.account }
@@ -25,13 +26,21 @@ final class JwRepository {
 
     func login(username: String, password: String, captcha: String?) async -> LoginOutcome {
         let outcome = await client.login(username: username, password: password, captcha: captcha)
-        if case .success = outcome { store.account = username }
+        if case .success = outcome {
+            store.account = username
+            credentials.save(username: username, password: password)
+        }
         return outcome
+    }
+
+    func loadCredentials() -> (username: String, password: String)? {
+        credentials.load()
     }
 
     func logout() {
         client.clearCookies()
         store.clearSession()
+        credentials.clear()
     }
 
     func cachedSchedule() -> CachedSchedule? { store.loadScheduleRaw() }

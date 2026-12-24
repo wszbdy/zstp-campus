@@ -42,7 +42,8 @@ enum LoginUiState {
 }
 
 /// Holds the Zhengfang session state for the whole app.
-/// Passwords are never stored; only session cookies and the account name are persisted.
+/// The account + password are stored in the Keychain so an expired session can silently log in
+/// again when importing the timetable.
 @MainActor
 final class JwViewModel: ObservableObject {
     private let repo = JwRepository()
@@ -209,39 +210,79 @@ final class JwViewModel: ObservableObject {
     }
 
     func importSchedule() {
-        if !loggedIn {
-            openLogin { [weak self] in self?.importSchedule() }
+        if case .loading = scheduleState { return }
+        if loggedIn {
+            scheduleState = .loading
+            Task { [weak self] in
+                await self?.fetchScheduleFlow(retryWithAutoLogin: true)
+            }
             return
         }
-        if case .loading = scheduleState { return }
-        scheduleState = .loading
-        let term = currentTerm
-        Task { [weak self] in
-            guard let self else { return }
-            let result = await self.repo.fetchSchedule(term)
-            switch result {
-            case .ok(let bundle):
-                let computed = self.computeCurrentWeek(bundle.slots, bundle.calendar)
-                self.currentWeek = computed
-                self.week = computed ?? 1
-                self.repo.lastSelectedWeek = self.week
-                self.scheduleState = .success(
-                    ScheduleSuccess(
-                        term: term,
-                        slots: bundle.slots,
-                        fetchedAt: Date().timeIntervalSince1970,
-                        fromCache: false,
-                        periodTimes: bundle.periodTimes,
-                        calendar: bundle.calendar
-                    )
-                )
-            case .needsLogin:
-                self.loggedIn = false
-                self.scheduleState = .needsLogin
-            case .error(let message):
-                self.scheduleState = .error(message)
+        if let creds = repo.loadCredentials() {
+            scheduleState = .loading
+            Task { [weak self] in
+                await self?.autoLoginThenFetch(creds)
             }
+        } else {
+            openLogin { [weak self] in self?.importSchedule() }
         }
+    }
+
+    private func fetchScheduleFlow(retryWithAutoLogin: Bool) async {
+        let result = await repo.fetchSchedule(currentTerm)
+        switch result {
+        case .ok(let bundle):
+            let computed = computeCurrentWeek(bundle.slots, bundle.calendar)
+            currentWeek = computed
+            week = computed ?? 1
+            repo.lastSelectedWeek = week
+            scheduleState = .success(
+                ScheduleSuccess(
+                    term: currentTerm,
+                    slots: bundle.slots,
+                    fetchedAt: Date().timeIntervalSince1970,
+                    fromCache: false,
+                    periodTimes: bundle.periodTimes,
+                    calendar: bundle.calendar
+                )
+            )
+        case .needsLogin:
+            loggedIn = false
+            if retryWithAutoLogin, let creds = repo.loadCredentials() {
+                await autoLoginThenFetch(creds)
+            } else {
+                scheduleState = .needsLogin
+            }
+        case .error(let message):
+            scheduleState = .error(message)
+        }
+    }
+
+    /// Logs in with the locally saved credentials, then imports the timetable (retrying once).
+    private func autoLoginThenFetch(_ creds: (username: String, password: String)) async {
+        let outcome = await repo.login(username: creds.username, password: creds.password, captcha: nil)
+        switch outcome {
+        case .success:
+            loggedIn = true
+            account = creds.username
+            await fetchScheduleFlow(retryWithAutoLogin: false)
+        case .needCaptcha(let image, let message):
+            loggedIn = false
+            scheduleState = .needsLogin
+            loginState = .needCaptcha(image, message)
+            afterLogin = { [weak self] in self?.importSchedule() }
+            loginVisible = true
+        case .error(let message):
+            loggedIn = false
+            scheduleState = .needsLogin
+            loginState = .error("自动登录失败：\(message)")
+            afterLogin = { [weak self] in self?.importSchedule() }
+            loginVisible = true
+        }
+    }
+
+    func savedLoginCredential() -> (username: String, password: String)? {
+        repo.loadCredentials()
     }
 
     private func cachedGradesFor(_ term: JwTerm) -> ([GradeItem], Double)? {

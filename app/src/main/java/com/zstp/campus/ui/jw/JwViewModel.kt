@@ -79,7 +79,8 @@ sealed interface LoginUiState {
 
 /**
  * Holds the Zhengfang session state for the whole app.
- * Passwords are never stored; only the session cookies and the account name are persisted.
+ * Passwords are never sent anywhere; the account + password are stored locally (password encrypted
+ * with the Android Keystore) so an expired session can silently log in again when importing.
  */
 class JwViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = JwRepository(app)
@@ -243,38 +244,84 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importSchedule() {
-        if (!loggedIn) {
-            openLogin { importSchedule() }
+        if (scheduleState is ScheduleUiState.Loading) return
+        if (loggedIn) {
+            scheduleState = ScheduleUiState.Loading
+            viewModelScope.launch { fetchScheduleFlow(retryWithAutoLogin = true) }
             return
         }
-        if (scheduleState is ScheduleUiState.Loading) return
-        scheduleState = ScheduleUiState.Loading
-        viewModelScope.launch {
-            when (val result = repo.fetchSchedule(currentTerm)) {
-                is JwResult.Ok -> {
-                    val bundle = result.value
-                    val slots = bundle.slots
-                    val maxWeek = maxWeekOf(slots, bundle.calendar)
-                    val computedWeek = computeCurrentWeek(slots, bundle.calendar)
-                    currentWeek = computedWeek
-                    week = computedWeek ?: 1
-                    repo.lastSelectedWeek = week
-                    scheduleState = ScheduleUiState.Success(
-                        term = currentTerm,
-                        slots = slots,
-                        fetchedAt = System.currentTimeMillis(),
-                        periodTimes = bundle.periodTimes,
-                        calendar = bundle.calendar,
-                    )
-                }
-                JwResult.NeedsLogin -> {
-                    loggedIn = false
+        val creds = repo.loadCredentials()
+        if (creds != null) {
+            scheduleState = ScheduleUiState.Loading
+            viewModelScope.launch { autoLoginThenFetch(creds) }
+        } else {
+            openLogin { importSchedule() }
+        }
+    }
+
+    private suspend fun fetchScheduleFlow(retryWithAutoLogin: Boolean) {
+        when (val result = repo.fetchSchedule(currentTerm)) {
+            is JwResult.Ok -> {
+                val bundle = result.value
+                val computedWeek = computeCurrentWeek(bundle.slots, bundle.calendar)
+                currentWeek = computedWeek
+                week = computedWeek ?: 1
+                repo.lastSelectedWeek = week
+                scheduleState = ScheduleUiState.Success(
+                    term = currentTerm,
+                    slots = bundle.slots,
+                    fetchedAt = System.currentTimeMillis(),
+                    periodTimes = bundle.periodTimes,
+                    calendar = bundle.calendar,
+                )
+            }
+            JwResult.NeedsLogin -> {
+                loggedIn = false
+                if (retryWithAutoLogin) {
+                    val creds = repo.loadCredentials()
+                    if (creds != null) {
+                        autoLoginThenFetch(creds)
+                    } else {
+                        scheduleState = ScheduleUiState.NeedsLogin
+                        openLogin { importSchedule() }
+                    }
+                } else {
                     scheduleState = ScheduleUiState.NeedsLogin
                 }
-                is JwResult.Error -> scheduleState = ScheduleUiState.Error(result.message)
+            }
+            is JwResult.Error -> scheduleState = ScheduleUiState.Error(result.message)
+        }
+    }
+
+    /** Logs in with the locally saved credentials, then imports the timetable (retrying once). */
+    private suspend fun autoLoginThenFetch(creds: Pair<String, String>) {
+        when (val outcome = repo.login(creds.first, creds.second, null)) {
+            is LoginOutcome.Success -> {
+                loggedIn = true
+                account = creds.first
+                fetchScheduleFlow(retryWithAutoLogin = false)
+            }
+            is LoginOutcome.NeedCaptcha -> {
+                loggedIn = false
+                scheduleState = ScheduleUiState.NeedsLogin
+                val bitmap = runCatching {
+                    BitmapFactory.decodeByteArray(outcome.image, 0, outcome.image.size)?.asImageBitmap()
+                }.getOrNull()
+                loginState = LoginUiState.NeedCaptcha(bitmap, outcome.message)
+                afterLogin = { importSchedule() }
+                loginVisible = true
+            }
+            is LoginOutcome.Error -> {
+                loggedIn = false
+                scheduleState = ScheduleUiState.NeedsLogin
+                loginState = LoginUiState.Error("自动登录失败：${outcome.message}")
+                afterLogin = { importSchedule() }
+                loginVisible = true
             }
         }
     }
+
+    fun savedLoginCredential(): Pair<String, String>? = repo.loadCredentials()
 
     private fun cachedGradesFor(term: JwTerm): Pair<List<GradeItem>, Long>? {
         val cached = repo.cachedGrades(term) ?: return null
