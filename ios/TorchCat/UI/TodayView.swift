@@ -41,6 +41,18 @@ struct TodayView: View {
         return (first.start, last.end)
     }
 
+    private var weekPill: (text: String, color: Color)? {
+        guard case .success = vm.scheduleState else { return nil }
+        let notCurrent = vm.currentWeek != nil && vm.week != vm.currentWeek
+        if notCurrent {
+            return ("非本周 · 第 \(vm.week) 周", c.warning)
+        }
+        if vm.currentWeek != nil {
+            return ("本周 · 第 \(vm.week) 周", c.brand)
+        }
+        return ("第 \(vm.week) 周", c.brand)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -55,17 +67,8 @@ struct TodayView: View {
                             .foregroundStyle(c.ink)
                     }
                     Spacer()
-                    if case .success = vm.scheduleState {
-                        let notCurrent = vm.currentWeek != nil && vm.week != vm.currentWeek
-                        let label: String
-                        if notCurrent {
-                            label = "非本周 · 第 \(vm.week) 周"
-                        } else if vm.currentWeek != nil {
-                            label = "本周 · 第 \(vm.week) 周"
-                        } else {
-                            label = "第 \(vm.week) 周"
-                        }
-                        CdsPill(text: label, color: notCurrent ? c.warning : c.brand)
+                    if let pill = weekPill {
+                        CdsPill(text: pill.text, color: pill.color)
                         Spacer().frame(width: CdsSpace.sm)
                     }
                     Button {

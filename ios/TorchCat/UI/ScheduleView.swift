@@ -84,29 +84,34 @@ struct ScheduleView: View {
         return "整学期课表 · 正方教务"
     }
 
+    private var schedulePill: (text: String, color: Color) {
+        switch vm.scheduleState {
+        case .success:
+            let notCurrent = vm.currentWeek != nil && vm.week != vm.currentWeek
+            let label: String
+            if notCurrent {
+                label = "非本周 · 第 \(vm.week) 周"
+            } else if vm.currentWeek != nil {
+                label = "本周 · 第 \(vm.week) 周"
+            } else {
+                label = "第 \(vm.week) 周"
+            }
+            return (label, notCurrent ? c.warning : c.brand)
+        case .loading:
+            return ("导入中", c.warning)
+        default:
+            return ("未导入", c.warning)
+        }
+    }
+
     private var header: some View {
-        HStack(alignment: .center) {
+        let pill = schedulePill
+        return HStack(alignment: .center) {
             Text("课表")
                 .font(.system(size: CdsType.display, weight: .bold))
                 .foregroundStyle(c.ink)
             Spacer()
-            switch vm.scheduleState {
-            case .success:
-                let notCurrent = vm.currentWeek != nil && vm.week != vm.currentWeek
-                let label: String
-                if notCurrent {
-                    label = "非本周 · 第 \(vm.week) 周"
-                } else if vm.currentWeek != nil {
-                    label = "本周 · 第 \(vm.week) 周"
-                } else {
-                    label = "第 \(vm.week) 周"
-                }
-                CdsPill(text: label, color: notCurrent ? c.warning : c.brand)
-            case .loading:
-                CdsPill(text: "导入中", color: c.warning)
-            default:
-                CdsPill(text: "未导入", color: c.warning)
-            }
+            CdsPill(text: pill.text, color: pill.color)
         }
     }
 
