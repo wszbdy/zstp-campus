@@ -15,3 +15,10 @@ keystore.properties
 *.iml
 .DS_Store
 
+
+# iOS build artifacts
+ios/TorchCat.xcodeproj/
+ios/build/
+ios/DerivedData/
+ios/**/xcuserdata/
+ios/TorchCat/Info.plist
