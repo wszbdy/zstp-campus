@@ -1,5 +1,11 @@
 import Foundation
 
+enum SessionCheckResult {
+    case valid
+    case invalid
+    case error(String)
+}
+
 /// HTTP client for the school's Zhengfang jwglxt (http://119.145.248.32:84/jwglxt).
 final class JwClient {
     static let base = "http://119.145.248.32:84/jwglxt"
@@ -178,6 +184,24 @@ final class JwClient {
         ]
     }
 
+    /// Lightweight probe of an authenticated Zhengfang page.
+    func checkSession() async -> SessionCheckResult {
+        do {
+            let url = "\(Self.base)/xtgl/index_initMenu.html"
+            guard let request = makeRequest(url: url, referer: "\(Self.base)/xtgl/index_slogin.html") else {
+                return .error("请求地址无效")
+            }
+            let (data, http) = try await send(request)
+            let body = String(data: data, encoding: .utf8) ?? ""
+            let finalUrl = http.url?.absoluteString ?? url
+            if Self.isSessionInvalid(code: http.statusCode, finalUrl: finalUrl, body: body) { return .invalid }
+            if !(200..<300).contains(http.statusCode) { return .error("HTTP \(http.statusCode)") }
+            return .valid
+        } catch {
+            return .error(error.localizedDescription)
+        }
+    }
+
     private func postApi(url: String, form: [String: String], referer: String) async -> JwResult<String> {
         guard let request = makeRequest(url: url, method: "POST", form: form, referer: referer, xhr: true) else {
             return .error("请求地址无效")
@@ -185,9 +209,10 @@ final class JwClient {
         do {
             let (data, http) = try await send(request)
             let body = String(data: data, encoding: .utf8) ?? ""
+            let finalUrl = http.url?.absoluteString ?? url
+            if Self.isSessionInvalid(code: http.statusCode, finalUrl: finalUrl, body: body) { return .needsLogin }
             if !(200..<300).contains(http.statusCode) { return .error("教务返回 HTTP \(http.statusCode)") }
             if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .error("教务返回空内容") }
-            if Self.looksLikeLoginPage(body) { return .needsLogin }
             return .ok(body)
         } catch {
             return .error(error.localizedDescription)
@@ -227,6 +252,16 @@ final class JwClient {
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : text
+    }
+
+    static func isSessionInvalid(code: Int, finalUrl: String, body: String) -> Bool {
+        code == 901 || finalUrl.contains("login_slogin") || looksLikeLoginPage(body)
+    }
+
+    static func isCredentialErrorMessage(_ message: String) -> Bool {
+        let text = message.lowercased()
+        let markers = ["密码", "用户名", "学号", "账号", "锁定", "冻结", "不存在", "验证码", "登录失败"]
+        return markers.contains { text.contains($0) }
     }
 
     static func looksLikeLoginPage(_ body: String) -> Bool {

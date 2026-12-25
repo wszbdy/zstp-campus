@@ -6,17 +6,17 @@ struct TodayView: View {
     @State private var now = Date()
 
     private var times: [Int: PeriodTime] {
-        if case .success(let state) = vm.scheduleState, !state.periodTimes.isEmpty {
+        if case .success(let state) = vm.todayScheduleState, !state.periodTimes.isEmpty {
             return state.periodTimes
         }
         return periodTimes
     }
 
     private var todaySlots: [CourseSlot] {
-        guard case .success(let state) = vm.scheduleState else { return [] }
+        guard case .success(let state) = vm.todayScheduleState else { return [] }
         let weekday = DateUtil.weekdayMondayFirst(vm.today)
         return state.slots
-            .filter { $0.weekday == weekday && ($0.weeks.isEmpty || $0.weeks.contains(vm.week)) }
+            .filter { $0.weekday == weekday && ($0.weeks.isEmpty || $0.weeks.contains(vm.todayWeek)) }
             .sorted { $0.startPeriod < $1.startPeriod }
     }
 
@@ -42,15 +42,15 @@ struct TodayView: View {
     }
 
     private var weekPill: (text: String, color: Color)? {
-        guard case .success = vm.scheduleState else { return nil }
-        let notCurrent = vm.currentWeek != nil && vm.week != vm.currentWeek
+        guard case .success = vm.todayScheduleState else { return nil }
+        let notCurrent = vm.todayCurrentWeek != nil && vm.todayWeek != vm.todayCurrentWeek
         if notCurrent {
-            return ("非本周 · 第 \(vm.week) 周", c.warning)
+            return ("非本周 · 第 \(vm.todayWeek) 周", c.warning)
         }
-        if vm.currentWeek != nil {
-            return ("本周 · 第 \(vm.week) 周", c.brand)
+        if vm.todayCurrentWeek != nil {
+            return ("本周 · 第 \(vm.todayWeek) 周", c.brand)
         }
-        return ("第 \(vm.week) 周", c.brand)
+        return ("第 \(vm.todayWeek) 周", c.brand)
     }
 
     var body: some View {
@@ -85,7 +85,7 @@ struct TodayView: View {
                 }
 
                 Spacer().frame(height: CdsSpace.sm)
-                switch vm.scheduleState {
+                switch vm.todayScheduleState {
                 case .success:
                     successContent
                 case .empty:
@@ -150,7 +150,7 @@ struct TodayView: View {
                     .font(.system(size: CdsType.titleLg, weight: .semibold))
                     .foregroundStyle(c.ink)
                 Spacer().frame(height: CdsSpace.xs)
-                Text("按课表第 \(vm.week) 周显示，可在「课表」页左右滑动切换周次。")
+                Text("按课表第 \(vm.todayWeek) 周显示，可在「课表」页左右滑动切换周次。")
                     .font(.system(size: CdsType.bodySm))
                     .foregroundStyle(c.muted)
             }

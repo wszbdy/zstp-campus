@@ -4,6 +4,7 @@ struct ScheduleView: View {
     @Environment(\.cds) private var c
     @ObservedObject var vm: JwViewModel
     @State private var showCalendar = false
+    @State private var showTermPicker = false
     @State private var pickedDate: Date?
     @State private var pagerWeek = 1
 
@@ -12,22 +13,25 @@ struct ScheduleView: View {
         return nil
     }
 
-    private var weekStart: Date {
-        if let start = success?.calendar?.startDate {
-            return DateUtil.addDays(start, (vm.week - 1) * 7)
-        }
-        return DateUtil.mondayOfWeek(containing: vm.today)
+    private var isCurrentTerm: Bool {
+        vm.selectedScheduleTerm == vm.currentTerm
+    }
+
+    private var weekStart: Date? {
+        guard let start = success?.calendar?.startDate else { return nil }
+        return DateUtil.addDays(start, (vm.scheduleWeek - 1) * 7)
     }
 
     private var days: [Date] {
-        (0..<7).map { DateUtil.addDays(weekStart, $0) }
+        guard let weekStart else { return [] }
+        return (0..<7).map { DateUtil.addDays(weekStart, $0) }
     }
 
     private var highlightDate: Date? {
         if let picked = pickedDate, days.contains(where: { DateUtil.isSameDay($0, picked) }) {
             return picked
         }
-        if days.contains(where: { DateUtil.isSameDay($0, vm.today) }) {
+        if isCurrentTerm, days.contains(where: { DateUtil.isSameDay($0, vm.today) }) {
             return vm.today
         }
         return nil
@@ -35,8 +39,8 @@ struct ScheduleView: View {
 
     private var maxWeek: Int {
         guard let success else { return 1 }
-        let fromSlots = success.slots.flatMap { $0.weeks }.max() ?? 16
-        return max(1, fromSlots)
+        let fromSlots = success.slots.flatMap { $0.weeks }.max()
+        return max(1, fromSlots ?? success.calendar?.totalWeeks ?? 20)
     }
 
     var body: some View {
@@ -45,16 +49,38 @@ struct ScheduleView: View {
                 Spacer().frame(height: CdsSpace.lg)
                 header
                 Spacer().frame(height: CdsSpace.xs)
-                Text(subtitle)
-                    .font(.system(size: CdsType.bodySm))
-                    .foregroundStyle(c.inkSecondary)
+                Button {
+                    showTermPicker.toggle()
+                } label: {
+                    HStack(spacing: CdsSpace.xs) {
+                        Text("\(subtitle) \(showTermPicker ? "▴" : "▾")")
+                            .font(.system(size: CdsType.bodySm, weight: .medium))
+                            .foregroundStyle(c.brand)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showTermPicker {
+                    TermPickerPanel(
+                        currentTerm: vm.currentTerm,
+                        selectedTerm: vm.selectedScheduleTerm,
+                        savedTerms: vm.savedTerms
+                    ) { term in
+                        showTermPicker = false
+                        pickedDate = nil
+                        vm.selectScheduleTerm(term)
+                    }
+                    .padding(.top, CdsSpace.sm)
+                }
 
                 Spacer().frame(height: CdsSpace.lg)
                 weekHeaderCard
 
                 if showCalendar {
                     calendarSection
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .padding(.top, CdsSpace.sm)
                 }
 
                 Spacer().frame(height: CdsSpace.lg)
@@ -66,7 +92,7 @@ struct ScheduleView: View {
         .onAppear {
             syncPagerFromViewModel()
         }
-        .onChange(of: vm.week) { _, newValue in
+        .onChange(of: vm.scheduleWeek) { _, newValue in
             let target = clampWeek(newValue)
             if pagerWeek != target {
                 pagerWeek = target
@@ -87,16 +113,17 @@ struct ScheduleView: View {
     private var schedulePill: (text: String, color: Color) {
         switch vm.scheduleState {
         case .success:
-            let notCurrent = vm.currentWeek != nil && vm.week != vm.currentWeek
-            let label: String
-            if notCurrent {
-                label = "非本周 · 第 \(vm.week) 周"
-            } else if vm.currentWeek != nil {
-                label = "本周 · 第 \(vm.week) 周"
-            } else {
-                label = "第 \(vm.week) 周"
+            if !isCurrentTerm {
+                return ("往期 · 第 \(vm.scheduleWeek) 周", c.muted)
             }
-            return (label, notCurrent ? c.warning : c.brand)
+            let notCurrent = vm.scheduleCurrentWeek != nil && vm.scheduleWeek != vm.scheduleCurrentWeek
+            if notCurrent {
+                return ("非本周 · 第 \(vm.scheduleWeek) 周", c.warning)
+            } else if vm.scheduleCurrentWeek != nil {
+                return ("本周 · 第 \(vm.scheduleWeek) 周", c.brand)
+            } else {
+                return ("第 \(vm.scheduleWeek) 周", c.brand)
+            }
         case .loading:
             return ("导入中", c.warning)
         default:
@@ -117,42 +144,58 @@ struct ScheduleView: View {
 
     private var weekHeaderCard: some View {
         CdsCard(padding: CdsSpace.md) {
-            HStack(alignment: .center, spacing: 0) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        showCalendar.toggle()
+            if let weekStart, !days.isEmpty {
+                HStack(alignment: .center, spacing: 0) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showCalendar.toggle()
+                        }
+                    } label: {
+                        VStack(spacing: 0) {
+                            Text("\(DateUtil.month(weekStart))")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(c.ink)
+                            Text(monthAbbreviation(DateUtil.month(weekStart)))
+                                .font(.system(size: 10))
+                                .foregroundStyle(c.muted)
+                        }
+                        .frame(width: 48, height: 48)
+                        .background(showCalendar ? c.s1 : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: CdsRadius.lg, style: .continuous))
                     }
-                } label: {
-                    VStack(spacing: 0) {
-                        Text("\(DateUtil.month(weekStart))")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(c.ink)
-                        Text(monthAbbreviation(DateUtil.month(weekStart)))
-                            .font(.system(size: 10))
-                            .foregroundStyle(c.muted)
-                    }
-                    .frame(width: 48, height: 48)
-                    .background(showCalendar ? c.s1 : Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: CdsRadius.lg, style: .continuous))
-                }
-                .buttonStyle(CdsTapStyle())
+                    .buttonStyle(CdsTapStyle())
 
-                ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                    let isToday = DateUtil.isSameDay(day, vm.today)
-                    let isHighlight = highlightDate.map { DateUtil.isSameDay($0, day) } ?? false
-                    VStack(spacing: CdsSpace.xs) {
-                        Text(isToday ? "今" : ["一", "二", "三", "四", "五", "六", "日"][index])
-                            .font(.system(size: CdsType.caption, weight: isHighlight ? .bold : .regular))
-                            .foregroundStyle(isHighlight ? c.brand : c.inkSecondary)
-                        Text("\(DateUtil.day(day))")
-                            .font(.system(size: CdsType.caption, weight: isHighlight ? .bold : .regular))
-                            .foregroundStyle(isHighlight ? c.onBrand : c.inkSecondary)
-                            .frame(width: 24, height: 24)
-                            .background(isHighlight ? c.brand : c.s0)
-                            .clipShape(Circle())
+                    ForEach(Array(days.enumerated()), id: \.offset) { index, day in
+                        let isToday = isCurrentTerm && DateUtil.isSameDay(day, vm.today)
+                        let isHighlight = highlightDate.map { DateUtil.isSameDay($0, day) } ?? false
+                        VStack(spacing: CdsSpace.xs) {
+                            Text(isToday ? "今" : ["一", "二", "三", "四", "五", "六", "日"][index])
+                                .font(.system(size: CdsType.caption, weight: isHighlight ? .bold : .regular))
+                                .foregroundStyle(isHighlight ? c.brand : c.inkSecondary)
+                            Text("\(DateUtil.day(day))")
+                                .font(.system(size: CdsType.caption, weight: isHighlight ? .bold : .regular))
+                                .foregroundStyle(isHighlight ? c.onBrand : c.inkSecondary)
+                                .frame(width: 24, height: 24)
+                                .background(isHighlight ? c.brand : c.s0)
+                                .clipShape(Circle())
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
                 }
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { label in
+                        Text(label)
+                            .font(.system(size: CdsType.caption))
+                            .foregroundStyle(c.inkSecondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                Spacer().frame(height: CdsSpace.xs)
+                Text("该学期没有校历数据，仅显示周次标题")
+                    .font(.system(size: CdsType.caption))
+                    .foregroundStyle(c.muted)
+                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -165,22 +208,20 @@ struct ScheduleView: View {
                 startDate: startDate,
                 today: vm.today,
                 maxWeek: calendarMaxWeek,
-                selectedWeek: vm.week,
+                selectedWeek: vm.scheduleWeek,
                 onPick: { picked in
                     let target = min(max(currentTeachingWeek(picked, startDate), 1), calendarMaxWeek)
                     pickedDate = picked
-                    vm.selectWeek(target)
+                    vm.selectScheduleWeek(target)
                     withAnimation(.easeOut(duration: 0.2)) { showCalendar = false }
                 }
             )
-            .padding(.top, CdsSpace.sm)
         } else {
             CdsCard {
-                Text("还没有校历数据，重新导入课表后可点击日期跳转周次。")
+                Text("该学期没有校历数据，无法按日期跳转周次。")
                     .font(.system(size: CdsType.bodySm))
                     .foregroundStyle(c.inkSecondary)
             }
-            .padding(.top, CdsSpace.sm)
         }
     }
 
@@ -189,14 +230,14 @@ struct ScheduleView: View {
         switch vm.scheduleState {
         case .empty:
             EmptyStateCard(
-                title: "尚未导入课表",
-                message: "从正方教务一次导入全学期课程，之后按周查看，不再重复请求教务。",
-                actionTitle: "导入教务课表",
-                action: { vm.importSchedule() }
+                title: "尚未导入\(vm.selectedScheduleTerm.label)课表",
+                message: "从正方教务一次导入该学期全部课程，之后按周查看，不再重复请求教务。",
+                actionTitle: "导入该学期课表",
+                action: { vm.importSchedule(term: vm.selectedScheduleTerm) }
             )
         case .loading:
             CdsCard {
-                Text("正在从正方教务导入全学期课表…")
+                Text("正在从正方教务导入\(vm.selectedScheduleTerm.label)课表…")
                     .font(.system(size: CdsType.body))
                     .foregroundStyle(c.inkSecondary)
             }
@@ -205,14 +246,14 @@ struct ScheduleView: View {
                 title: "登录状态已失效",
                 message: "重新登录教务后重新导入课表。",
                 actionTitle: "登录教务",
-                action: { vm.openLogin { vm.importSchedule() } }
+                action: { vm.openLogin { vm.importSchedule(term: vm.selectedScheduleTerm) } }
             )
         case .error(let message):
             EmptyStateCard(
                 title: "导入失败",
                 message: message,
                 actionTitle: "重试",
-                action: { vm.importSchedule() }
+                action: { vm.importSchedule(term: vm.selectedScheduleTerm) }
             )
         case .success(let success):
             successContent(success)
@@ -223,14 +264,14 @@ struct ScheduleView: View {
     private func successContent(_ success: ScheduleSuccess) -> some View {
         let maxW = maxWeek
         HStack(alignment: .center, spacing: CdsSpace.sm) {
-            weekStepButton("−", enabled: vm.week > 1) { vm.selectWeek(vm.week - 1) }
-            Text("第 \(vm.week)/\(maxW) 周")
+            weekStepButton("−", enabled: vm.scheduleWeek > 1) { vm.selectScheduleWeek(vm.scheduleWeek - 1) }
+            Text("第 \(vm.scheduleWeek)/\(maxW) 周")
                 .font(.system(size: CdsType.body, weight: .medium))
                 .foregroundStyle(c.ink)
-            weekStepButton("+", enabled: vm.week < maxW) { vm.selectWeek(vm.week + 1) }
-            if vm.currentWeek != nil && vm.week != vm.currentWeek {
+            weekStepButton("+", enabled: vm.scheduleWeek < maxW) { vm.selectScheduleWeek(vm.scheduleWeek + 1) }
+            if isCurrentTerm && vm.scheduleCurrentWeek != nil && vm.scheduleWeek != vm.scheduleCurrentWeek {
                 Button {
-                    vm.selectWeek(vm.currentWeek ?? 1)
+                    vm.selectScheduleWeek(vm.scheduleCurrentWeek ?? 1)
                 } label: {
                     Text("回到本周")
                         .font(.system(size: CdsType.bodySm, weight: .medium))
@@ -240,9 +281,21 @@ struct ScheduleView: View {
                 }
                 .buttonStyle(CdsTapStyle())
             }
+            if !isCurrentTerm {
+                Button {
+                    vm.selectScheduleTerm(vm.currentTerm)
+                } label: {
+                    Text("回到当前学期")
+                        .font(.system(size: CdsType.bodySm, weight: .medium))
+                        .foregroundStyle(c.brand)
+                        .padding(.horizontal, CdsSpace.sm)
+                        .padding(.vertical, CdsSpace.xs)
+                }
+                .buttonStyle(CdsTapStyle())
+            }
             Spacer()
             Button {
-                vm.importSchedule()
+                vm.importSchedule(term: vm.selectedScheduleTerm)
             } label: {
                 Text("重新导入")
                     .font(.system(size: CdsType.bodySm))
@@ -256,8 +309,12 @@ struct ScheduleView: View {
 
         if success.slots.isEmpty {
             CdsCard {
-                Text("这个学期还没有课表数据")
-                    .font(.system(size: CdsType.body))
+                Text("\(success.term.label) 暂无课表记录")
+                    .font(.system(size: CdsType.title, weight: .semibold))
+                    .foregroundStyle(c.ink)
+                Spacer().frame(height: CdsSpace.xs)
+                Text("可以切换其他学年 / 学期查看，或稍后重新导入。")
+                    .font(.system(size: CdsType.bodySm))
                     .foregroundStyle(c.inkSecondary)
             }
         } else {
@@ -270,24 +327,35 @@ struct ScheduleView: View {
                         .tag(week)
                 }
             }
+            .id(success.term.label)
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: gridHeight)
             .onChange(of: pagerWeek) { _, newValue in
                 let clamped = clampWeek(newValue)
-                if vm.week != clamped {
-                    vm.selectWeek(clamped)
+                if vm.scheduleWeek != clamped {
+                    vm.selectScheduleWeek(clamped)
                 }
             }
             Spacer().frame(height: CdsSpace.sm)
-            let notCurrent = vm.currentWeek != nil && vm.week != vm.currentWeek
-            Text(
-                notCurrent
-                    ? "当前查看第 \(vm.week) 周（非本周，本周为第 \(vm.currentWeek ?? 1) 周）；左右滑动切换周次，只显示当周课程。"
-                    : "左右滑动切换上一周 / 下一周，只显示当周课程；切换周次只读本地缓存，不重复请求教务。"
-            )
-            .font(.system(size: CdsType.caption))
-            .foregroundStyle(notCurrent ? c.warning : c.muted)
+            let hintInfo = successHint(success)
+            Text(hintInfo.text)
+                .font(.system(size: CdsType.caption))
+                .foregroundStyle(hintInfo.color)
         }
+    }
+
+    private func successHint(_ success: ScheduleSuccess) -> (text: String, color: Color) {
+        let notCurrentWeek = isCurrentTerm && vm.scheduleCurrentWeek != nil && vm.scheduleWeek != vm.scheduleCurrentWeek
+        if !isCurrentTerm {
+            let text = success.fromCache
+                ? "往期课表（已保存于 \(formatShortTime(success.fetchedAt))）· 左右滑动切换周次，离线可查。"
+                : "往期课表 · 左右滑动切换周次，离线可查。"
+            return (text, c.muted)
+        }
+        if notCurrentWeek {
+            return ("当前查看第 \(vm.scheduleWeek) 周（非本周，本周为第 \(vm.scheduleCurrentWeek ?? 1) 周）；左右滑动切换周次，只显示当周课程。", c.warning)
+        }
+        return ("左右滑动切换上一周 / 下一周，只显示当周课程；切换周次只读本地缓存，不重复请求教务。", c.muted)
     }
 
     private func weekStepButton(_ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -308,7 +376,7 @@ struct ScheduleView: View {
     }
 
     private func syncPagerFromViewModel() {
-        let target = clampWeek(vm.week)
+        let target = clampWeek(vm.scheduleWeek)
         if pagerWeek != target {
             pagerWeek = target
         }

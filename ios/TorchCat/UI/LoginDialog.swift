@@ -7,6 +7,7 @@ struct LoginDialog: View {
     @State private var username = ""
     @State private var password = ""
     @State private var captcha = ""
+    @State private var rememberPassword = true
 
     private var isLoading: Bool {
         if case .loading = vm.loginState { return true }
@@ -39,7 +40,7 @@ struct LoginDialog: View {
                 Text("登录教务")
                     .font(.system(size: CdsType.titleLg, weight: .bold))
                     .foregroundStyle(c.ink)
-                Text("正方教务 · 账号密码仅加密保存在本机，用于自动续登")
+                Text("正方教务 · 凭据仅加密保存在本机")
                     .font(.system(size: CdsType.caption))
                     .foregroundStyle(c.muted)
                     .padding(.top, 2)
@@ -75,6 +76,14 @@ struct LoginDialog: View {
                     )
                     .foregroundStyle(c.ink)
                     .onChange(of: password) { _, _ in vm.clearLoginError() }
+
+                Spacer().frame(height: CdsSpace.sm)
+                Toggle(isOn: $rememberPassword) {
+                    Text("记住密码并自动登录")
+                        .font(.system(size: CdsType.bodySm))
+                        .foregroundStyle(c.inkSecondary)
+                }
+                .disabled(isLoading)
 
                 if let captchaState {
                     Spacer().frame(height: CdsSpace.sm)
@@ -119,7 +128,8 @@ struct LoginDialog: View {
                         vm.submitLogin(
                             usernameInput: username,
                             password: password,
-                            captcha: captchaState != nil ? captcha : nil
+                            captcha: captchaState != nil ? captcha : nil,
+                            remember: rememberPassword
                         )
                     } label: {
                         Text(isLoading ? "登录中…" : "登录")
@@ -166,6 +176,7 @@ struct LoginDialog: View {
             if password.isEmpty {
                 password = saved?.password ?? ""
             }
+            rememberPassword = vm.autoLoginEnabled
         }
         .onChange(of: captchaStamp) { _, _ in
             captcha = ""

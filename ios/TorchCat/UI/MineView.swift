@@ -11,6 +11,7 @@ enum MineDialog: String, Identifiable {
 struct MineView: View {
     @Environment(\.cds) private var c
     @ObservedObject var vm: JwViewModel
+    @ObservedObject var powerVM: PowerViewModel
     @State private var dialog: MineDialog?
 
     private var version: String {
@@ -27,6 +28,8 @@ struct MineView: View {
                 Spacer().frame(height: CdsSpace.xl)
 
                 profileCard
+                Spacer().frame(height: CdsSpace.lg)
+                autoLoginCard
                 Spacer().frame(height: CdsSpace.lg)
                 rowsCard
                 Spacer().frame(height: CdsSpace.xl)
@@ -63,7 +66,7 @@ struct MineView: View {
                     title: Text("免责声明"),
                     message: Text(
                         "本应用为学生自制的非官方工具，与中山火炬职业技术学院官方无关。\n\n" +
-                            "仅用于查询本人账号的本机数据；教务账号密码经系统密钥库加密后仅保存在本机，用于登录失效时自动重新登录，不会上传；" +
+                            "仅用于查询本人账号的本机数据；教务与电费账号密码经系统密钥库加密后仅保存在本机，用于登录失效时自动重新登录，不会上传；" +
                             "电费查询由系统 WebView 完成登录；只读查询，不提供充值、选课、修改数据功能。\n\n" +
                             "蓝牙水控直接连接宿舍水控器开启/结束用水，按学校水控计费规则实时扣费；" +
                             "离开页面不会自动结束用水，用完请务必点「结束用水」。\n\n" +
@@ -95,6 +98,61 @@ struct MineView: View {
                 Spacer()
                 CdsPill(text: vm.loggedIn ? "教务在线" : "未登录", color: vm.loggedIn ? c.success : c.muted)
             }
+        }
+    }
+
+    private var autoLoginCard: some View {
+        CdsCard(padding: CdsSpace.md) {
+            VStack(alignment: .leading, spacing: CdsSpace.md) {
+                Toggle(isOn: Binding(
+                    get: { vm.autoLoginEnabled },
+                    set: { vm.updateAutoLoginEnabled($0) }
+                )) {
+                    autoLoginLabel(
+                        title: "教务自动登录",
+                        subtitle: !vm.autoLoginEnabled
+                            ? "已关闭 · 关闭会清除已保存的教务密码"
+                            : (vm.hasSavedCredentials
+                                ? "登录失效时自动重新登录并继续导入课表"
+                                : "已开启 · 登录教务时勾选「记住密码并自动登录」即可保存凭据")
+                    )
+                }
+                Hairline()
+                Toggle(isOn: Binding(
+                    get: { powerVM.autoLoginEnabled },
+                    set: { powerVM.updateAutoLoginEnabled($0) }
+                )) {
+                    autoLoginLabel(
+                        title: "电费自动登录",
+                        subtitle: !powerVM.autoLoginEnabled
+                            ? "已关闭 · 关闭会清除已保存的电费密码"
+                            : (powerVM.reuseJwCredentials
+                                ? "复用教务账号密码，会话过期时自动登录统一认证"
+                                : (powerVM.hasPowerCredentials
+                                    ? "已保存账号 \(powerVM.savedPowerUsername ?? "")，会话过期时自动登录"
+                                    : "未设置统一认证账号 · 可在「生活」页设置"))
+                    )
+                }
+                Hairline()
+                Toggle(isOn: Binding(
+                    get: { powerVM.reuseJwCredentials },
+                    set: { powerVM.updateReuseJwCredentials($0) }
+                )) {
+                    autoLoginLabel(title: "电费复用教务账号密码", subtitle: "电费自动登录直接使用教务学号和密码")
+                }
+            }
+        }
+    }
+
+    private func autoLoginLabel(title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: CdsType.body, weight: .medium))
+                .foregroundStyle(c.ink)
+            Text(subtitle)
+                .font(.system(size: CdsType.caption))
+                .foregroundStyle(c.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

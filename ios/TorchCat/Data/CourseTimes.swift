@@ -238,3 +238,26 @@ func currentTeachingWeek(_ today: Date, _ startDate: Date) -> Int {
     if days < 0 { return 1 }
     return days / 7 + 1
 }
+
+/**
+ * Default week when opening a term's timetable: current term restores the last selected week
+ * (or the calendar-derived week); past terms start at week 1 unless their calendar covers today.
+ */
+func defaultWeekForTerm(
+    term: JwTerm,
+    currentTerm: JwTerm,
+    slots: [CourseSlot],
+    calendar: SemesterCalendar?,
+    today: Date,
+    lastSelectedWeek: Int?
+) -> Int {
+    let maxWeek = max(1, slots.flatMap { $0.weeks }.max() ?? calendar?.totalWeeks ?? 20)
+    if term == currentTerm {
+        let computed = calendar?.startDate.map { currentTeachingWeek(today, $0) }
+        return min(max(lastSelectedWeek ?? computed ?? 1, 1), maxWeek)
+    }
+    guard let start = calendar?.startDate else { return 1 }
+    let computed = currentTeachingWeek(today, start)
+    return (1...maxWeek).contains(computed) ? computed : 1
+}
+

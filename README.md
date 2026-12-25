@@ -90,11 +90,11 @@ APK 输出：`app/build/outputs/apk/release/app-release.apk`（release 默认用
 
 要求：macOS + Xcode 16（iOS 17 SDK）、XcodeGen（`brew install xcodegen`）。
 
-**当前进度（2026-12-24）**
+**当前进度（2026-12-25）**
 
-- 源码已完成：`ios/` 下为 SwiftUI 原生实现，包含 5 个 tab（今日课程、课表、学习、生活、我的）、正方教务登录/课表/成绩缓存/登录失效自动续登、宿舍电费 WKWebView、四六级、CoreBluetooth 蓝牙水控；账号密码用 iOS Keychain 保存。
-- 编译验证：GitHub Actions 的 macOS runner 上曾完成模拟器构建与 25 条 XCTest 全部通过；之后新增的登录失效自动续登（Keychain）与 RSA 单测等改动，因免费 macOS runner 容量排队超时尚未重新跑通，待 runner 恢复或用本地 Mac 验证。
-- 产物：**暂无 IPA**。尚未做 Apple 签名打包，也未上 TestFlight / App Store；要装到 iPhone 需在 macOS 的 Xcode 里配置 Apple 签名（免费 Apple ID 7 天有效需重签；付费 Apple Developer 账号可走 TestFlight / Ad Hoc）。
+- 源码已完成：`ios/` 下为 SwiftUI 原生实现，包含 5 个 tab、正方教务登录/课表/成绩缓存/登录失效自动续登、电费 WKWebView/自动续登、四六级、CoreBluetooth 蓝牙水控、往期课表按学期保存与学年/学期选择；教务与电费凭据用 iOS Keychain 分域保存。
+- 构建验证：GitHub Actions macOS runner 上模拟器/真机 Release 构建通过（本轮 runner 无可用模拟器 runtime，未执行 XCTest；早期版本曾通过 25 条 XCTest）。
+- 产物：提供未签名 IPA：`dist/TorchCat-v0.6.0-unsigned.ipa`（Bundle `com.zstp.campus`，版本 0.6.0，最低 iOS 17.0）。未上 TestFlight / App Store；安装到 iPhone 需用爱思助手 / Sideloadly 等工具自行用 Apple ID 签名（免费 Apple ID 7 天有效，到期重签）。
 
 ```bash
 cd ios

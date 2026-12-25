@@ -98,12 +98,6 @@ enum CourseTimeState: Equatable {
     case upcoming, ongoing, ended
 }
 
-enum JwResult<T> {
-    case ok(T)
-    case needsLogin
-    case error(String)
-}
-
 enum LoginOutcome {
     case success
     case needCaptcha(Data?, String)

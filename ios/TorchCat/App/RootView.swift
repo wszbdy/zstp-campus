@@ -107,6 +107,7 @@ struct LiquidTabBar: View {
 
 struct RootView: View {
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var jwVM = JwViewModel()
     @StateObject private var powerVM = PowerViewModel()
     @StateObject private var waterVM = WaterViewModel()
@@ -129,7 +130,7 @@ struct RootView: View {
                     case .life:
                         LifeView(powerVM: powerVM, waterVM: waterVM)
                     case .mine:
-                        MineView(vm: jwVM)
+                        MineView(vm: jwVM, powerVM: powerVM)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,6 +142,16 @@ struct RootView: View {
             }
         }
         .environment(\.cds, colors)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                jwVM.checkSessionOnStart()
+                powerVM.checkSessionOnStart()
+            }
+        }
+        .task {
+            jwVM.checkSessionOnStart()
+            powerVM.checkSessionOnStart()
+        }
         .fullScreenCover(isPresented: $powerVM.webVisible) {
             PowerWebView(vm: powerVM)
                 .environment(\.cds, colors)

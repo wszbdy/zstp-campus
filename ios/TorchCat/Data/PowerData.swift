@@ -143,6 +143,24 @@ final class PowerStore {
         }.sorted { $0.epochDay < $1.epochDay }
     }
 
+    var autoLoginEnabled: Bool {
+        get {
+            if defaults.object(forKey: "power.auto_login_enabled") == nil { return true }
+            return defaults.bool(forKey: "power.auto_login_enabled")
+        }
+        set { defaults.set(newValue, forKey: "power.auto_login_enabled") }
+    }
+
+    var lastSessionCheckAt: Double {
+        get { defaults.double(forKey: "power.last_session_check_at") }
+        set { defaults.set(newValue, forKey: "power.last_session_check_at") }
+    }
+
+    var reuseJwCredentials: Bool {
+        get { defaults.bool(forKey: "power.reuse_jw_credentials") }
+        set { defaults.set(newValue, forKey: "power.reuse_jw_credentials") }
+    }
+
     var lastLowNotifiedDay: Int {
         get {
             defaults.object(forKey: "power.last_low_day") == nil ? -1 : defaults.integer(forKey: "power.last_low_day")

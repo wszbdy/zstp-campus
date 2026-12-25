@@ -35,15 +35,27 @@ struct PowerSuccess {
     let summary: PowerHistorySummary
 }
 
-/// Holds the dorm electricity reading, its daily history and the low-balance notification.
+/// Holds dorm electricity reading, history, low-balance alert and silent SSO session renewal.
 @MainActor
 final class PowerViewModel: ObservableObject {
     private let store = PowerStore()
+    private let vault = CredentialVault()
+    private let sessionGate = SessionCheckGate(intervalMs: 60_000)
+    private var sessionChecking = false
 
     @Published var state: PowerUiState = .empty
     @Published var webVisible = false
+    @Published var autoLoginEnabled: Bool
+    @Published var reuseJwCredentials: Bool
+    @Published var hasPowerCredentials: Bool
+    @Published var savedPowerUsername: String?
+    @Published var manualVerificationNeeded = false
 
     init() {
+        autoLoginEnabled = store.autoLoginEnabled
+        reuseJwCredentials = store.reuseJwCredentials
+        hasPowerCredentials = vault.load(domain: .power) != nil
+        savedPowerUsername = vault.username(domain: .power)
         if let cached = store.load() {
             state = .success(
                 PowerSuccess(
@@ -92,5 +104,80 @@ final class PowerViewModel: ObservableObject {
     func onWebError(_ message: String) {
         webVisible = false
         state = .error(message)
+    }
+
+    func loadPowerCredentials() -> (username: String, password: String)? {
+        vault.load(domain: .power)
+    }
+
+    func savePowerCredentials(username: String, password: String) {
+        let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if user.isEmpty || password.isEmpty { return }
+        vault.save(domain: .power, username: user, password: password)
+        store.reuseJwCredentials = false
+        reuseJwCredentials = false
+        store.autoLoginEnabled = true
+        autoLoginEnabled = true
+        hasPowerCredentials = true
+        savedPowerUsername = user
+    }
+
+    func updateAutoLoginEnabled(_ enabled: Bool) {
+        if !enabled {
+            vault.clear(domain: .power)
+            hasPowerCredentials = false
+            savedPowerUsername = nil
+        }
+        store.autoLoginEnabled = enabled
+        autoLoginEnabled = enabled
+    }
+
+    func updateReuseJwCredentials(_ enabled: Bool) {
+        store.reuseJwCredentials = enabled
+        reuseJwCredentials = enabled
+    }
+
+    private func effectiveCredentials() -> (username: String, password: String)? {
+        if reuseJwCredentials { return vault.load(domain: .jw) }
+        return vault.load(domain: .power)
+    }
+
+    /// scenePhase-active probe with 60s debounce; silently refreshes ecardhall cookies.
+    func checkSessionOnStart() {
+        let now = Date().timeIntervalSince1970 * 1000
+        guard sessionGate.shouldCheck(nowMs: now, lastCompletedAt: store.lastSessionCheckAt, inProgress: sessionChecking) else {
+            return
+        }
+        guard autoLoginEnabled, let creds = effectiveCredentials() else {
+            store.lastSessionCheckAt = now
+            return
+        }
+        sessionChecking = true
+        Task { [weak self] in
+            guard let self else { return }
+            let status = await PowerSessionChecker.check()
+            if case .invalid = status {
+                let result = await PowerSilentLoginRunner.run(username: creds.username, password: creds.password)
+                switch result {
+                case .success:
+                    self.manualVerificationNeeded = false
+                case .needManualVerification:
+                    self.manualVerificationNeeded = true
+                case .badCredential:
+                    self.vault.clear(domain: .power)
+                    self.hasPowerCredentials = false
+                    self.savedPowerUsername = nil
+                    self.store.autoLoginEnabled = false
+                    self.autoLoginEnabled = false
+                    self.manualVerificationNeeded = false
+                case .error:
+                    break
+                }
+            } else if case .valid = status {
+                self.manualVerificationNeeded = false
+            }
+            self.sessionChecking = false
+            self.store.lastSessionCheckAt = Date().timeIntervalSince1970 * 1000
+        }
     }
 }
