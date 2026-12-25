@@ -53,6 +53,24 @@ class PowerStore(context: Context) {
         return arr.toString()
     }
 
+    var autoLoginEnabled: Boolean
+        get() = prefs.getBoolean("auto_login_enabled", true)
+        set(value) {
+            prefs.edit().putBoolean("auto_login_enabled", value).apply()
+        }
+
+    var lastSessionCheckAt: Long
+        get() = prefs.getLong("last_session_check_at", 0L)
+        set(value) {
+            prefs.edit().putLong("last_session_check_at", value).apply()
+        }
+
+    var reuseJwCredentials: Boolean
+        get() = prefs.getBoolean("reuse_jw_credentials", false)
+        set(value) {
+            prefs.edit().putBoolean("reuse_jw_credentials", value).apply()
+        }
+
     /** Avoids sending the low-balance notification more than once per day. */
     var lastLowNotifiedDay: Long
         get() = prefs.getLong("last_low_notified_day", -1L)

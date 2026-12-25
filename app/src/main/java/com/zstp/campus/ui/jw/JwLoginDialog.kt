@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +47,7 @@ fun JwLoginDialog(vm: JwViewModel) {
     var username by remember { mutableStateOf(vm.account) }
     var password by remember { mutableStateOf("") }
     var captcha by remember { mutableStateOf("") }
+    var rememberPassword by remember { mutableStateOf(vm.autoLoginEnabled) }
     val state = vm.loginState
     val captchaState = state as? LoginUiState.NeedCaptcha
     val loading = state is LoginUiState.Loading
@@ -101,7 +103,7 @@ fun JwLoginDialog(vm: JwViewModel) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "正方教务 · 账号密码仅加密保存在本机，用于自动续登",
+                    text = "正方教务 · 凭据仅加密保存在本机",
                     color = c.muted,
                     fontSize = CdsType.caption,
                 )
@@ -134,6 +136,21 @@ fun JwLoginDialog(vm: JwViewModel) {
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                Spacer(Modifier.height(CdsSpace.sm))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "记住密码并自动登录",
+                        color = c.inkSecondary,
+                        fontSize = CdsType.bodySm,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = rememberPassword,
+                        onCheckedChange = { rememberPassword = it },
+                        enabled = !loading,
+                    )
+                }
 
                 if (captchaState != null) {
                     Spacer(Modifier.height(CdsSpace.sm))
@@ -200,6 +217,7 @@ fun JwLoginDialog(vm: JwViewModel) {
                                     usernameInput = username,
                                     password = password,
                                     captcha = if (captchaState != null) captcha else null,
+                                    remember = rememberPassword,
                                 )
                             })
                             .padding(vertical = CdsSpace.md),

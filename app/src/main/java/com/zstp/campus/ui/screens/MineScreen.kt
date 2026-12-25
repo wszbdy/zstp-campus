@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.jw.JwViewModel
+import com.zstp.campus.ui.power.PowerViewModel
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
 import com.zstp.campus.ui.theme.cds.CdsPill
@@ -45,7 +47,7 @@ import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 
 @Composable
-fun MineScreen(vm: JwViewModel) {
+fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
     val c = cdsColors
     val context = LocalContext.current
     val version = remember {
@@ -113,6 +115,40 @@ fun MineScreen(vm: JwViewModel) {
             modifier = Modifier.fillMaxWidth(),
             padding = androidx.compose.foundation.layout.PaddingValues(vertical = CdsSpace.xs),
         ) {
+            AutoLoginRow(
+                title = "教务自动登录",
+                subtitle = when {
+                    !vm.autoLoginEnabled -> "已关闭 · 关闭会清除已保存的教务密码"
+                    vm.hasSavedCredentials -> "登录失效时自动重新登录并继续导入课表"
+                    else -> "已开启 · 登录教务时勾选「记住密码并自动登录」即可保存凭据"
+                },
+                checked = vm.autoLoginEnabled,
+                onCheckedChange = { vm.updateAutoLoginEnabled(it) },
+            )
+            AutoLoginRow(
+                title = "电费自动登录",
+                subtitle = when {
+                    !powerVm.autoLoginEnabled -> "已关闭 · 关闭会清除已保存的电费密码"
+                    powerVm.reuseJwCredentials -> "复用教务账号密码，会话过期时自动登录统一认证"
+                    powerVm.hasPowerCredentials -> "已保存账号 ${powerVm.savedPowerUsername.orEmpty()}，会话过期时自动登录"
+                    else -> "未设置统一认证账号 · 可在「生活」页设置"
+                },
+                checked = powerVm.autoLoginEnabled,
+                onCheckedChange = { powerVm.updateAutoLoginEnabled(it) },
+            )
+            AutoLoginRow(
+                title = "电费复用教务账号密码",
+                subtitle = "电费自动登录直接使用教务学号和密码",
+                checked = powerVm.reuseJwCredentials,
+                onCheckedChange = { powerVm.updateReuseJwCredentials(it) },
+            )
+        }
+
+        Spacer(Modifier.height(CdsSpace.lg))
+        CdsCard(
+            modifier = Modifier.fillMaxWidth(),
+            padding = androidx.compose.foundation.layout.PaddingValues(vertical = CdsSpace.xs),
+        ) {
             MineRow(
                 icon = Icons.Outlined.Lock,
                 title = "账号与会话",
@@ -146,7 +182,7 @@ fun MineScreen(vm: JwViewModel) {
         "logout" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("退出教务登录") },
-            text = { Text("将清除本机保存的正方教务登录会话，不影响学校账号；已导入的课表与已查询的成绩缓存仍可离线查看。") },
+            text = { Text("将清除本机保存的正方教务登录会话和已保存的教务密码，不影响学校账号；已导入的课表与已查询的成绩缓存仍可离线查看。") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.logout()
@@ -179,7 +215,7 @@ fun MineScreen(vm: JwViewModel) {
             text = {
                 Text(
                     "本应用为学生自制的非官方工具，与中山火炬职业技术学院官方无关。\n\n" +
-                        "仅用于查询本人账号的本机数据；教务账号密码经系统密钥库加密后仅保存在本机，用于登录失效时自动重新登录，不会上传；" +
+                        "仅用于查询本人账号的本机数据；教务与电费账号密码经系统密钥库加密后仅保存在本机，用于登录失效时自动重新登录，不会上传；" +
                         "电费查询由系统 WebView 完成登录；只读查询，不提供充值、选课、修改数据功能。\n\n" +
                         "蓝牙水控直接连接宿舍水控器开启/结束用水，按学校水控计费规则实时扣费；" +
                         "离开页面不会自动结束用水，用完请务必点「结束用水」。\n\n" +
@@ -190,6 +226,29 @@ fun MineScreen(vm: JwViewModel) {
                 TextButton(onClick = { dialog = null }) { Text("知道了") }
             },
         )
+    }
+}
+
+@Composable
+private fun AutoLoginRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val c = cdsColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CdsLayout.cardPadding, vertical = CdsSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = c.ink, fontSize = CdsType.body, fontWeight = FontWeight.Medium)
+            Text(text = subtitle, color = c.muted, fontSize = CdsType.caption)
+        }
+        Spacer(Modifier.size(CdsSpace.sm))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

@@ -190,3 +190,26 @@ fun currentTeachingWeek(today: LocalDate, startDate: LocalDate): Int {
     if (days < 0) return 1
     return (days / 7).toInt() + 1
 }
+
+/**
+ * Default week when opening a term's timetable: current term restores the last selected week
+ * (or the calendar-derived week); past terms start at week 1 unless their calendar covers today.
+ */
+fun defaultWeekForTerm(
+    term: JwTerm,
+    currentTerm: JwTerm,
+    slots: List<CourseSlot>,
+    calendar: SemesterCalendar?,
+    today: LocalDate,
+    lastSelectedWeek: Int?,
+): Int {
+    val maxWeek = (slots.flatMap { it.weeks }.maxOrNull() ?: calendar?.totalWeeks ?: 20).coerceAtLeast(1)
+    if (term == currentTerm) {
+        val computed = calendar?.startDate?.let { currentTeachingWeek(today, it) }
+        return (lastSelectedWeek ?: computed ?: 1).coerceIn(1, maxWeek)
+    }
+    val start = calendar?.startDate ?: return 1
+    val computed = currentTeachingWeek(today, start)
+    return if (computed in 1..maxWeek) computed else 1
+}
+

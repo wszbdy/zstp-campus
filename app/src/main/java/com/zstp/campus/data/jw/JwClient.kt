@@ -21,6 +21,12 @@ sealed interface JwApiResult<out T> {
     data class Error(val message: String) : JwApiResult<Nothing>
 }
 
+sealed interface SessionCheckResult {
+    data object Valid : SessionCheckResult
+    data object Invalid : SessionCheckResult
+    data class Error(val message: String) : SessionCheckResult
+}
+
 /** HTTP client for the school's Zhengfang jwglxt (http://119.145.248.32:84/jwglxt). */
 class JwClient(private val cookieJar: CookieJar) {
     private val client = OkHttpClient.Builder()
@@ -158,6 +164,24 @@ class JwClient(private val cookieJar: CookieJar) {
         "time" to "0",
     )
 
+    /** Lightweight probe of an authenticated Zhengfang page (GET xtgl/index_initMenu.html). */
+    suspend fun checkSession(): SessionCheckResult = withContext(Dispatchers.IO) {
+        try {
+            val url = "$BASE/xtgl/index_initMenu.html"
+            execute(request(url, referer = "$BASE/xtgl/index_slogin.html").get().build()).use { resp ->
+                val body = resp.body?.string().orEmpty()
+                val finalUrl = resp.request.url.toString()
+                when {
+                    isSessionInvalid(resp.code, finalUrl, body) -> SessionCheckResult.Invalid
+                    !resp.isSuccessful -> SessionCheckResult.Error("HTTP ${resp.code}")
+                    else -> SessionCheckResult.Valid
+                }
+            }
+        } catch (e: Exception) {
+            SessionCheckResult.Error(e.message ?: "网络异常，请稍后重试")
+        }
+    }
+
     private suspend fun postApi(
         url: String,
         form: Map<String, String>,
@@ -172,10 +196,11 @@ class JwClient(private val cookieJar: CookieJar) {
                 .build()
             execute(req).use { resp ->
                 val body = resp.body?.string().orEmpty()
+                val finalUrl = resp.request.url.toString()
                 when {
+                    isSessionInvalid(resp.code, finalUrl, body) -> JwApiResult.NeedsLogin
                     !resp.isSuccessful -> JwApiResult.Error("教务返回 HTTP ${resp.code}")
                     body.isBlank() -> JwApiResult.Error("教务返回空内容")
-                    looksLikeLoginPage(body) -> JwApiResult.NeedsLogin
                     else -> JwApiResult.Ok(body)
                 }
             }
@@ -188,6 +213,18 @@ class JwClient(private val cookieJar: CookieJar) {
         const val BASE = "http://119.145.248.32:84/jwglxt"
         private const val UA =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+        /** Shared session-expiry rule for normal API posts and the lightweight session probe. */
+        fun isSessionInvalid(code: Int, finalUrl: String, body: String): Boolean =
+            code == 901 || finalUrl.contains("login_slogin") || looksLikeLoginPage(body)
+
+        /** Tips that mean the saved username/password itself is rejected (stop auto-login to avoid lockout). */
+        fun isCredentialErrorMessage(message: String): Boolean {
+            val text = message.lowercase()
+            return text.contains("密码") || text.contains("用户名") || text.contains("学号") ||
+                text.contains("账号") || text.contains("锁定") || text.contains("冻结") ||
+                text.contains("不存在") || text.contains("验证码") || text.contains("登录失败")
+        }
 
         fun extractCsrf(html: String): String? {
             val patterns = listOf(

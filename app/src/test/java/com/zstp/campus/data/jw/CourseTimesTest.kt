@@ -99,4 +99,20 @@ class CourseTimesTest {
         assertNull(parseStartDateFromSchedule("""{"kbList":[],"xsxx":{"XH":"1"}}"""))
         assertNull(parseStartDateFromSchedule("""{"kbList":[]}"""))
     }
+
+    @Test
+    fun picksDefaultWeekPerTerm() {
+        val slots = listOf(
+            CourseSlot("测试课", "", "", 1, 1, 1, emptySet(), "", "", ""),
+        )
+        val today = LocalDate.of(2026, 12, 23)
+        val current = JwTerm(2026, 3)
+        val currentCal = SemesterCalendar(LocalDate.of(2026, 9, 1), 20)
+        assertEquals(17, defaultWeekForTerm(current, current, slots, currentCal, today, null))
+        assertEquals(9, defaultWeekForTerm(current, current, slots, currentCal, today, 9))
+        val oldTerm = JwTerm(2025, 12)
+        val oldCal = SemesterCalendar(LocalDate.of(2025, 9, 1), 20)
+        assertEquals(1, defaultWeekForTerm(oldTerm, current, slots, oldCal, today, 9))
+        assertEquals(1, defaultWeekForTerm(oldTerm, current, slots, SemesterCalendar(null, null), today, null))
+    }
 }

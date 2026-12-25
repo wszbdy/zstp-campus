@@ -1,14 +1,14 @@
 package com.zstp.campus.ui.jw
 
 import android.app.Application
-import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zstp.campus.data.auth.SessionCheckGate
+import com.zstp.campus.data.jw.CachedSchedule
 import com.zstp.campus.data.jw.CourseSlot
 import com.zstp.campus.data.jw.ExamItem
 import com.zstp.campus.data.jw.GradeItem
@@ -20,15 +20,17 @@ import com.zstp.campus.data.jw.LoginOutcome
 import com.zstp.campus.data.jw.PeriodTime
 import com.zstp.campus.data.jw.ScheduleMeta
 import com.zstp.campus.data.jw.SemesterCalendar
+import com.zstp.campus.data.jw.SessionOutcome
 import com.zstp.campus.data.jw.academicTermOf
 import com.zstp.campus.data.jw.currentTeachingWeek
+import com.zstp.campus.data.jw.defaultWeekForTerm
 import com.zstp.campus.data.jw.parseGrades
 import com.zstp.campus.data.jw.parsePeriodTimes
 import com.zstp.campus.data.jw.parseSemesterCalendar
 import com.zstp.campus.data.jw.parseStartDateFromSchedule
 import com.zstp.campus.data.jw.parseTimetable
 import com.zstp.campus.data.jw.periodTimes
-import com.zstp.campus.data.jw.recentTerms
+import com.zstp.campus.data.jw.previousTerm
 import com.zstp.campus.data.jw.summarizeGrades
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -78,16 +80,17 @@ sealed interface LoginUiState {
 }
 
 /**
- * Holds the Zhengfang session state for the whole app.
- * Passwords are never sent anywhere; the account + password are stored locally (password encrypted
- * with the Android Keystore) so an expired session can silently log in again when importing.
+ * Holds Zhengfang session/timetable state. Today tab and Schedule tab keep separate state so
+ * browsing a past term never leaks into Today's current-term courses.
  */
 class JwViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = JwRepository(app)
     private val today: LocalDate = LocalDate.now()
+    private val sessionGate = SessionCheckGate(60_000L)
+    private var sessionChecking = false
 
     val currentTerm: JwTerm = academicTermOf(today)
-    val defaultGradeTerm: JwTerm = com.zstp.campus.data.jw.previousTerm(currentTerm)
+    val defaultGradeTerm: JwTerm = previousTerm(currentTerm)
 
     /** Term chips, newest first, including the in-progress term. */
     val terms: List<JwTerm> = buildList {
@@ -95,7 +98,7 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         var t = defaultGradeTerm
         repeat(4) {
             add(t)
-            t = com.zstp.campus.data.jw.previousTerm(t)
+            t = previousTerm(t)
         }
     }
 
@@ -103,15 +106,31 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var account by mutableStateOf(repo.account)
         private set
-    var week by mutableStateOf(1)
+    var autoLoginEnabled by mutableStateOf(repo.autoLoginEnabled)
+        private set
+    var hasSavedCredentials by mutableStateOf(repo.hasStoredCredentials())
         private set
 
-    /** Current teaching week derived from the 校历 start date; null when unavailable. */
-    var currentWeek by mutableStateOf<Int?>(null)
+    // Today tab state — always bound to currentTerm.
+    var todayScheduleState by mutableStateOf<ScheduleUiState>(ScheduleUiState.Empty)
+        private set
+    var todayWeek by mutableStateOf(1)
+        private set
+    var todayCurrentWeek by mutableStateOf<Int?>(null)
         private set
 
+    // Schedule tab state — follows selectedScheduleTerm.
+    var selectedScheduleTerm by mutableStateOf(currentTerm)
+        private set
     var scheduleState by mutableStateOf<ScheduleUiState>(ScheduleUiState.Empty)
         private set
+    var scheduleWeek by mutableStateOf(1)
+        private set
+    var scheduleCurrentWeek by mutableStateOf<Int?>(null)
+        private set
+    var savedTerms by mutableStateOf<Set<JwTerm>>(emptySet())
+        private set
+
     var gradesState by mutableStateOf<GradesUiState>(GradesUiState.Empty)
         private set
     var examsState by mutableStateOf<ExamsUiState>(ExamsUiState.Empty)
@@ -130,37 +149,40 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
     private var afterLogin: (() -> Unit)? = null
 
     init {
-        repo.cachedSchedule()?.let { cached ->
-            val slots = parseTimetable(cached.raw)
-            val times = cached.periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() } ?: periodTimes
-            val originalCalendar = cached.calendarRaw?.let(::parseSemesterCalendar)
-            val fallbackStart = parseStartDateFromSchedule(cached.raw)
-            val calendar = when {
-                originalCalendar?.startDate != null -> originalCalendar
-                fallbackStart != null -> SemesterCalendar(fallbackStart, originalCalendar?.totalWeeks)
-                else -> originalCalendar
-            }
-            scheduleState = ScheduleUiState.Success(
-                term = cached.term,
-                slots = slots,
-                fetchedAt = cached.fetchedAt,
-                fromCache = true,
-                periodTimes = times,
-                calendar = calendar,
-            )
-            val maxWeek = maxWeekOf(slots, calendar)
-            currentWeek = computeCurrentWeek(slots, calendar)
-            // Today/课表 follow the week the user last swiped to; the date-derived current week is
-            // only the first-launch default and the reference for the "非本周" badge.
-            week = (repo.lastSelectedWeek ?: currentWeek ?: 1).coerceIn(1, maxWeek)
-            // Old caches (before v0.2.1) lack 校历/作息: refresh them in the background so the
-            // app opens on the real current week without forcing a re-import.
-            if (calendar?.startDate == null && loggedIn) {
+        savedTerms = repo.savedScheduleTerms()
+        val cached = repo.cachedSchedule(currentTerm)
+        if (cached != null) {
+            val success = parseCached(cached)
+            applySuccessToToday(success)
+            scheduleState = success
+            scheduleWeek = todayWeek
+            scheduleCurrentWeek = todayCurrentWeek
+            if (success.calendar?.startDate == null && loggedIn) {
                 viewModelScope.launch {
-                    repo.refreshScheduleMeta(cached.term)?.let { applyMeta(it) }
+                    repo.refreshScheduleMeta(currentTerm)?.let { applyMeta(currentTerm, it) }
                 }
             }
         }
+    }
+
+    private fun parseCached(cached: CachedSchedule): ScheduleUiState.Success {
+        val slots = parseTimetable(cached.raw)
+        val times = cached.periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() } ?: periodTimes
+        val originalCalendar = cached.calendarRaw?.let(::parseSemesterCalendar)
+        val fallbackStart = parseStartDateFromSchedule(cached.raw)
+        val calendar = when {
+            originalCalendar?.startDate != null -> originalCalendar
+            fallbackStart != null -> SemesterCalendar(fallbackStart, originalCalendar?.totalWeeks)
+            else -> originalCalendar
+        }
+        return ScheduleUiState.Success(
+            term = cached.term,
+            slots = slots,
+            fetchedAt = cached.fetchedAt,
+            fromCache = true,
+            periodTimes = times,
+            calendar = calendar,
+        )
     }
 
     private fun maxWeekOf(slots: List<CourseSlot>, calendar: SemesterCalendar?): Int =
@@ -171,30 +193,135 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         return currentTeachingWeek(today, start).coerceIn(1, maxWeekOf(slots, calendar))
     }
 
-    private fun applyMeta(meta: ScheduleMeta) {
-        val cur = scheduleState as? ScheduleUiState.Success ?: return
-        val calendar = meta.calendar ?: cur.calendar
-        scheduleState = cur.copy(
-            periodTimes = meta.periodTimes ?: cur.periodTimes,
-            calendar = calendar,
+    private fun computeWeekForTerm(term: JwTerm, slots: List<CourseSlot>, calendar: SemesterCalendar?): Int? {
+        val start = calendar?.startDate ?: return null
+        val week = currentTeachingWeek(today, start)
+        if (term != currentTerm && week !in 1..maxWeekOf(slots, calendar)) return null
+        return week.coerceIn(1, maxWeekOf(slots, calendar))
+    }
+
+    private fun applySuccessToToday(success: ScheduleUiState.Success) {
+        todayScheduleState = success
+        todayCurrentWeek = computeCurrentWeek(success.slots, success.calendar)
+        todayWeek = defaultWeekForTerm(
+            term = currentTerm,
+            currentTerm = currentTerm,
+            slots = success.slots,
+            calendar = success.calendar,
+            today = today,
+            lastSelectedWeek = repo.lastSelectedWeek,
         )
-        computeCurrentWeek(cur.slots, calendar)?.let { computed ->
-            currentWeek = computed
-            // Only default to the date-derived week when the user has not chosen a week yet.
-            if (repo.lastSelectedWeek == null) {
-                week = computed
-                repo.lastSelectedWeek = computed
+    }
+
+    private fun applyMeta(term: JwTerm, meta: ScheduleMeta) {
+        if (term == currentTerm) {
+            val cur = todayScheduleState as? ScheduleUiState.Success ?: return
+            val calendar = meta.calendar ?: cur.calendar
+            val updated = cur.copy(
+                periodTimes = meta.periodTimes ?: cur.periodTimes,
+                calendar = calendar,
+            )
+            todayScheduleState = updated
+            computeCurrentWeek(updated.slots, calendar)?.let { computed ->
+                todayCurrentWeek = computed
+                if (repo.lastSelectedWeek == null) {
+                    todayWeek = computed
+                    repo.lastSelectedWeek = computed
+                    if (selectedScheduleTerm == currentTerm) scheduleWeek = computed
+                }
             }
+            if (selectedScheduleTerm == currentTerm) {
+                scheduleState = updated
+                scheduleCurrentWeek = todayCurrentWeek
+            }
+        } else if (selectedScheduleTerm == term) {
+            val cur = scheduleState as? ScheduleUiState.Success ?: return
+            val calendar = meta.calendar ?: cur.calendar
+            scheduleState = cur.copy(
+                periodTimes = meta.periodTimes ?: cur.periodTimes,
+                calendar = calendar,
+            )
+            scheduleCurrentWeek = computeWeekForTerm(term, cur.slots, calendar)
         }
     }
 
-    fun selectWeek(value: Int) {
-        val maxWeek = when (val s = scheduleState) {
-            is ScheduleUiState.Success -> maxWeekOf(s.slots, s.calendar)
-            else -> Int.MAX_VALUE
+    fun selectScheduleTerm(term: JwTerm) {
+        if (selectedScheduleTerm == term && scheduleState is ScheduleUiState.Success) return
+        selectedScheduleTerm = term
+        val cached = repo.cachedSchedule(term)
+        if (cached != null) {
+            val success = parseCached(cached)
+            scheduleState = success
+            scheduleCurrentWeek = computeWeekForTerm(term, success.slots, success.calendar)
+            scheduleWeek = if (term == currentTerm) {
+                applySuccessToToday(success)
+                todayWeek
+            } else {
+                defaultWeekForTerm(term, currentTerm, success.slots, success.calendar, today, null)
+            }
+            return
         }
-        week = value.coerceIn(1, maxWeek.coerceAtLeast(1))
-        repo.lastSelectedWeek = week
+        scheduleState = ScheduleUiState.Empty
+        scheduleWeek = 1
+        scheduleCurrentWeek = null
+        importSchedule(term)
+    }
+
+    fun selectScheduleWeek(value: Int) {
+        val maxWeek = (scheduleState as? ScheduleUiState.Success)?.let { maxWeekOf(it.slots, it.calendar) } ?: Int.MAX_VALUE
+        val clamped = value.coerceIn(1, maxWeek.coerceAtLeast(1))
+        scheduleWeek = clamped
+        if (selectedScheduleTerm == currentTerm) {
+            todayWeek = clamped.coerceIn(1, maxWeek.coerceAtLeast(1))
+            repo.lastSelectedWeek = todayWeek
+        }
+    }
+
+    /** Startup / ON_START probe with 60s debounce; completely async and silent when offline. */
+    fun checkSessionOnStart() {
+        val now = System.currentTimeMillis()
+        if (!sessionGate.shouldCheck(now, repo.lastSessionCheckAt, sessionChecking)) return
+        if (!repo.hasSession && (!autoLoginEnabled || !hasSavedCredentials)) {
+            repo.lastSessionCheckAt = now
+            return
+        }
+        sessionChecking = true
+        viewModelScope.launch {
+            try {
+                when (val outcome = repo.checkSession()) {
+                    SessionOutcome.Valid -> {
+                        loggedIn = true
+                        account = repo.account
+                    }
+                    SessionOutcome.ReloggedIn -> {
+                        loggedIn = true
+                        account = repo.account
+                        autoLoginEnabled = repo.autoLoginEnabled
+                        hasSavedCredentials = repo.hasStoredCredentials()
+                    }
+                    SessionOutcome.NoCredentials -> {
+                        loggedIn = false
+                        autoLoginEnabled = repo.autoLoginEnabled
+                        hasSavedCredentials = repo.hasStoredCredentials()
+                    }
+                    is SessionOutcome.NeedCaptcha -> {
+                        loggedIn = false
+                        val bitmap = repo.decodeCaptcha(outcome.image)
+                        loginState = LoginUiState.NeedCaptcha(bitmap, outcome.message)
+                        loginVisible = true
+                    }
+                    is SessionOutcome.BadCredential -> {
+                        loggedIn = false
+                        autoLoginEnabled = false
+                        hasSavedCredentials = false
+                    }
+                    is SessionOutcome.Error -> Unit // offline/timeout: keep credentials and cached data silently
+                }
+            } finally {
+                sessionChecking = false
+                repo.lastSessionCheckAt = System.currentTimeMillis()
+            }
+        }
     }
 
     fun openLogin(onSuccess: (() -> Unit)? = null) {
@@ -213,7 +340,18 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         if (loginState is LoginUiState.Error) loginState = LoginUiState.Idle
     }
 
-    fun submitLogin(usernameInput: String, password: String, captcha: String?) {
+    fun updateAutoLoginEnabled(enabled: Boolean) {
+        if (enabled) {
+            repo.autoLoginEnabled = true
+        } else {
+            repo.autoLoginEnabled = false
+            repo.clearCredentials()
+            hasSavedCredentials = false
+        }
+        autoLoginEnabled = repo.autoLoginEnabled
+    }
+
+    fun submitLogin(usernameInput: String, password: String, captcha: String?, remember: Boolean = true) {
         val username = usernameInput.trim()
         if (username.isEmpty() || password.isEmpty()) {
             loginState = LoginUiState.Error("请输入学号和密码")
@@ -222,10 +360,12 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         if (loginState is LoginUiState.Loading) return
         loginState = LoginUiState.Loading
         viewModelScope.launch {
-            when (val outcome = repo.login(username, password, captcha)) {
+            when (val outcome = repo.login(username, password, captcha, remember)) {
                 is LoginOutcome.Success -> {
                     loggedIn = true
                     account = username
+                    autoLoginEnabled = repo.autoLoginEnabled
+                    hasSavedCredentials = repo.hasStoredCredentials()
                     loginVisible = false
                     loginState = LoginUiState.Idle
                     val next = afterLogin
@@ -233,9 +373,7 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
                     next?.invoke()
                 }
                 is LoginOutcome.NeedCaptcha -> {
-                    val bitmap = runCatching {
-                        BitmapFactory.decodeByteArray(outcome.image, 0, outcome.image.size)?.asImageBitmap()
-                    }.getOrNull()
+                    val bitmap = repo.decodeCaptcha(outcome.image)
                     loginState = LoginUiState.NeedCaptcha(bitmap, outcome.message)
                 }
                 is LoginOutcome.Error -> loginState = LoginUiState.Error(outcome.message)
@@ -243,108 +381,111 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun importSchedule() {
-        if (scheduleState is ScheduleUiState.Loading) return
-        if (loggedIn) {
-            scheduleState = ScheduleUiState.Loading
-            viewModelScope.launch { fetchScheduleFlow(retryWithAutoLogin = true) }
-            return
-        }
-        val creds = repo.loadCredentials()
-        if (creds != null) {
-            scheduleState = ScheduleUiState.Loading
-            viewModelScope.launch { autoLoginThenFetch(creds) }
+    fun savedLoginCredential(): Pair<String, String>? = repo.loadCredentials()
+
+    fun importSchedule(term: JwTerm = currentTerm) {
+        val affectsToday = term == currentTerm
+        if (affectsToday) {
+            if (todayScheduleState is ScheduleUiState.Loading) return
+            todayScheduleState = ScheduleUiState.Loading
+            if (selectedScheduleTerm == currentTerm) scheduleState = ScheduleUiState.Loading
         } else {
-            openLogin { importSchedule() }
+            if (selectedScheduleTerm == term && scheduleState is ScheduleUiState.Loading) return
+            if (selectedScheduleTerm == term) scheduleState = ScheduleUiState.Loading
         }
+        viewModelScope.launch { fetchScheduleFlow(term, affectsToday) }
     }
 
-    private suspend fun fetchScheduleFlow(retryWithAutoLogin: Boolean) {
-        when (val result = repo.fetchSchedule(currentTerm)) {
+    private suspend fun fetchScheduleFlow(term: JwTerm, affectsToday: Boolean) {
+        when (val result = repo.fetchSchedule(term)) {
             is JwResult.Ok -> {
+                loggedIn = true
+                account = repo.account
                 val bundle = result.value
-                val computedWeek = computeCurrentWeek(bundle.slots, bundle.calendar)
-                currentWeek = computedWeek
-                week = computedWeek ?: 1
-                repo.lastSelectedWeek = week
-                scheduleState = ScheduleUiState.Success(
-                    term = currentTerm,
+                val success = ScheduleUiState.Success(
+                    term = term,
                     slots = bundle.slots,
                     fetchedAt = System.currentTimeMillis(),
+                    fromCache = false,
                     periodTimes = bundle.periodTimes,
                     calendar = bundle.calendar,
                 )
-            }
-            JwResult.NeedsLogin -> {
-                loggedIn = false
-                if (retryWithAutoLogin) {
-                    val creds = repo.loadCredentials()
-                    if (creds != null) {
-                        autoLoginThenFetch(creds)
-                    } else {
-                        scheduleState = ScheduleUiState.NeedsLogin
-                        openLogin { importSchedule() }
+                savedTerms = repo.savedScheduleTerms()
+                if (affectsToday) {
+                    todayScheduleState = success
+                    todayCurrentWeek = computeCurrentWeek(bundle.slots, bundle.calendar)
+                    todayWeek = (todayCurrentWeek ?: 1).coerceIn(1, maxWeekOf(bundle.slots, bundle.calendar))
+                    repo.lastSelectedWeek = todayWeek
+                    if (selectedScheduleTerm == currentTerm) {
+                        scheduleState = success
+                        scheduleCurrentWeek = todayCurrentWeek
+                        scheduleWeek = todayWeek
                     }
-                } else {
-                    scheduleState = ScheduleUiState.NeedsLogin
+                }
+                if (selectedScheduleTerm == term) {
+                    scheduleState = success
+                    scheduleCurrentWeek = computeWeekForTerm(term, bundle.slots, bundle.calendar)
+                    scheduleWeek = if (term == currentTerm) {
+                        todayWeek
+                    } else {
+                        defaultWeekForTerm(term, currentTerm, bundle.slots, bundle.calendar, today, null)
+                    }
                 }
             }
-            is JwResult.Error -> scheduleState = ScheduleUiState.Error(result.message)
+            is JwResult.NeedsLogin -> {
+                loggedIn = false
+                setFailedState(term, affectsToday, ScheduleUiState.NeedsLogin)
+                openLogin { importSchedule(term) }
+            }
+            is JwResult.NeedCaptcha -> {
+                loggedIn = false
+                setFailedState(term, affectsToday, ScheduleUiState.NeedsLogin)
+                loginState = LoginUiState.NeedCaptcha(repo.decodeCaptcha(result.image), result.message)
+                afterLogin = { importSchedule(term) }
+                loginVisible = true
+            }
+            is JwResult.BadCredential -> {
+                loggedIn = false
+                autoLoginEnabled = false
+                hasSavedCredentials = false
+                setFailedState(term, affectsToday, ScheduleUiState.Error("自动登录失败：${result.message}"))
+                loginState = LoginUiState.Error("自动登录失败：${result.message}")
+                afterLogin = { importSchedule(term) }
+                loginVisible = true
+            }
+            is JwResult.Error -> restoreCachedOrError(term, affectsToday, result.message)
         }
     }
 
-    /** Logs in with the locally saved credentials, then imports the timetable (retrying once). */
-    private suspend fun autoLoginThenFetch(creds: Pair<String, String>) {
-        when (val outcome = repo.login(creds.first, creds.second, null)) {
-            is LoginOutcome.Success -> {
-                loggedIn = true
-                account = creds.first
-                fetchScheduleFlow(retryWithAutoLogin = false)
-            }
-            is LoginOutcome.NeedCaptcha -> {
-                loggedIn = false
-                scheduleState = ScheduleUiState.NeedsLogin
-                val bitmap = runCatching {
-                    BitmapFactory.decodeByteArray(outcome.image, 0, outcome.image.size)?.asImageBitmap()
-                }.getOrNull()
-                loginState = LoginUiState.NeedCaptcha(bitmap, outcome.message)
-                afterLogin = { importSchedule() }
-                loginVisible = true
-            }
-            is LoginOutcome.Error -> {
-                loggedIn = false
-                scheduleState = ScheduleUiState.NeedsLogin
-                loginState = LoginUiState.Error("自动登录失败：${outcome.message}")
-                afterLogin = { importSchedule() }
-                loginVisible = true
-            }
-        }
+    private fun setFailedState(term: JwTerm, affectsToday: Boolean, state: ScheduleUiState) {
+        if (affectsToday) todayScheduleState = state
+        if (selectedScheduleTerm == term) scheduleState = state
     }
 
-    fun savedLoginCredential(): Pair<String, String>? = repo.loadCredentials()
+    private fun restoreCachedOrError(term: JwTerm, affectsToday: Boolean, message: String) {
+        val cached = repo.cachedSchedule(term)?.let { parseCached(it) }
+        val state: ScheduleUiState = cached ?: ScheduleUiState.Error(message)
+        if (affectsToday) todayScheduleState = state
+        if (selectedScheduleTerm == term) scheduleState = state
+    }
 
     private fun cachedGradesFor(term: JwTerm): Pair<List<GradeItem>, Long>? {
         val cached = repo.cachedGrades(term) ?: return null
         val items = parseGrades(cached.raw)
-        // Published grades never change: a cached non-empty term is shown without any network call.
-        // An empty cached result means "not released yet", so it is re-queried next time.
         return if (items.isNotEmpty()) items to cached.fetchedAt else null
     }
+
+    private fun fallbackGrades(term: JwTerm, cached: Pair<List<GradeItem>, Long>?): GradesUiState? =
+        cached?.let { GradesUiState.Success(term, it.first, summarizeGrades(it.first), fromCache = true, fetchedAt = it.second) }
 
     fun loadGrades(term: JwTerm = gradeTerm ?: defaultGradeTerm, forceRefresh: Boolean = false) {
         gradeTerm = term
         val cached = cachedGradesFor(term)
         if (!forceRefresh && cached != null) {
-            gradesState = GradesUiState.Success(
-                term = term,
-                items = cached.first,
-                summary = summarizeGrades(cached.first),
-                fromCache = true,
-                fetchedAt = cached.second,
-            )
+            gradesState = fallbackGrades(term, cached)!!
             return
         }
-        if (!loggedIn) {
+        if (!loggedIn && !(autoLoginEnabled && hasSavedCredentials)) {
             openLogin { loadGrades(term, forceRefresh = true) }
             return
         }
@@ -352,6 +493,8 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             when (val result = repo.fetchGrades(term)) {
                 is JwResult.Ok -> {
+                    loggedIn = true
+                    account = repo.account
                     val items = result.value
                     gradesState = GradesUiState.Success(
                         term = term,
@@ -360,16 +503,26 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
                         fetchedAt = System.currentTimeMillis(),
                     )
                 }
-                JwResult.NeedsLogin -> {
+                is JwResult.NeedsLogin -> {
                     loggedIn = false
-                    gradesState = cached?.let {
-                        GradesUiState.Success(term, it.first, summarizeGrades(it.first), fromCache = true, fetchedAt = it.second)
-                    } ?: GradesUiState.NeedsLogin
+                    gradesState = fallbackGrades(term, cached) ?: GradesUiState.NeedsLogin
+                    openLogin { loadGrades(term, forceRefresh = true) }
+                }
+                is JwResult.NeedCaptcha -> {
+                    loggedIn = false
+                    gradesState = fallbackGrades(term, cached) ?: GradesUiState.NeedsLogin
+                    loginState = LoginUiState.NeedCaptcha(repo.decodeCaptcha(result.image), result.message)
+                    afterLogin = { loadGrades(term, forceRefresh = true) }
+                    loginVisible = true
+                }
+                is JwResult.BadCredential -> {
+                    loggedIn = false
+                    autoLoginEnabled = false
+                    hasSavedCredentials = false
+                    gradesState = fallbackGrades(term, cached) ?: GradesUiState.Error("自动登录失败：${result.message}")
                 }
                 is JwResult.Error -> {
-                    gradesState = cached?.let {
-                        GradesUiState.Success(term, it.first, summarizeGrades(it.first), fromCache = true, fetchedAt = it.second)
-                    } ?: GradesUiState.Error(result.message)
+                    gradesState = fallbackGrades(term, cached) ?: GradesUiState.Error(result.message)
                 }
             }
         }
@@ -377,17 +530,35 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadExams(term: JwTerm = examTerm ?: currentTerm) {
         examTerm = term
-        if (!loggedIn) {
+        if (!loggedIn && !(autoLoginEnabled && hasSavedCredentials)) {
             openLogin { loadExams(term) }
             return
         }
         examsState = ExamsUiState.Loading
         viewModelScope.launch {
             when (val result = repo.fetchExams(term)) {
-                is JwResult.Ok -> examsState = ExamsUiState.Success(term, result.value)
-                JwResult.NeedsLogin -> {
+                is JwResult.Ok -> {
+                    loggedIn = true
+                    account = repo.account
+                    examsState = ExamsUiState.Success(term, result.value)
+                }
+                is JwResult.NeedsLogin -> {
                     loggedIn = false
                     examsState = ExamsUiState.NeedsLogin
+                    openLogin { loadExams(term) }
+                }
+                is JwResult.NeedCaptcha -> {
+                    loggedIn = false
+                    examsState = ExamsUiState.NeedsLogin
+                    loginState = LoginUiState.NeedCaptcha(repo.decodeCaptcha(result.image), result.message)
+                    afterLogin = { loadExams(term) }
+                    loginVisible = true
+                }
+                is JwResult.BadCredential -> {
+                    loggedIn = false
+                    autoLoginEnabled = false
+                    hasSavedCredentials = false
+                    examsState = ExamsUiState.Error("自动登录失败：${result.message}")
                 }
                 is JwResult.Error -> examsState = ExamsUiState.Error(result.message)
             }
@@ -397,11 +568,12 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
     fun logout() {
         repo.logout()
         loggedIn = false
+        autoLoginEnabled = false
+        hasSavedCredentials = false
         loginVisible = false
         loginState = LoginUiState.Idle
         gradesState = GradesUiState.Empty
         examsState = ExamsUiState.Empty
-        // The imported timetable is local cache and stays viewable offline.
         gradeTerm = null
         examTerm = null
     }

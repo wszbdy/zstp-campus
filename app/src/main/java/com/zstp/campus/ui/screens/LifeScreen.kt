@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -70,6 +73,7 @@ fun LifeScreen(vm: PowerViewModel, waterVm: WaterViewModel) {
     val state = vm.state
     // One in-app low-balance dialog per fetched reading; local notification is sent by the VM.
     var alertedAt by remember { mutableStateOf(-1L) }
+    var showPowerCredentialDialog by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxSize()
@@ -228,6 +232,8 @@ fun LifeScreen(vm: PowerViewModel, waterVm: WaterViewModel) {
         }
 
         Spacer(Modifier.height(CdsSpace.md))
+        PowerLoginSettingsCard(vm) { showPowerCredentialDialog = true }
+        Spacer(Modifier.height(CdsSpace.md))
         WaterCard(waterVm)
         Spacer(Modifier.height(CdsSpace.xxl))
     }
@@ -247,6 +253,114 @@ fun LifeScreen(vm: PowerViewModel, waterVm: WaterViewModel) {
             },
         )
     }
+
+    if (showPowerCredentialDialog) {
+        PowerCredentialDialog(vm) { showPowerCredentialDialog = false }
+    }
+}
+
+@Composable
+private fun PowerLoginSettingsCard(vm: PowerViewModel, onEdit: () -> Unit) {
+    val c = cdsColors
+    CdsCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "电费自动登录",
+                color = c.inkSecondary,
+                fontSize = CdsType.body,
+                modifier = Modifier.weight(1f),
+            )
+            val active = vm.autoLoginEnabled && (vm.reuseJwCredentials || vm.hasPowerCredentials)
+            val pill = when {
+                vm.reuseJwCredentials && active -> "复用教务账号"
+                vm.hasPowerCredentials && active -> "已保存账号"
+                !vm.autoLoginEnabled -> "已关闭"
+                else -> "未设置"
+            }
+            CdsPill(text = pill, color = if (active) c.success else c.muted)
+        }
+        Spacer(Modifier.height(CdsSpace.sm))
+        Text(
+            text = when {
+                vm.manualVerificationNeeded ->
+                    "上次自动登录遇到验证码 / 滑块 / 短信验证，需要手动打开一次电费查询完成验证。"
+                vm.reuseJwCredentials ->
+                    "电费会话过期时使用教务学号和密码自动登录学校统一认证。"
+                vm.hasPowerCredentials ->
+                    "已保存统一认证账号 ${vm.savedPowerUsername.orEmpty()}，会话过期时自动重新登录。"
+                else ->
+                    "未设置电费登录账号。可在首次手动查询登录时保存，或点下方按钮设置账号 / 复用教务账号密码。"
+            },
+            color = c.inkSecondary,
+            fontSize = CdsType.bodySm,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(CdsSpace.md))
+        JwPrimaryPill(text = "设置电费账号", onClick = onEdit)
+    }
+}
+
+@Composable
+private fun PowerCredentialDialog(vm: PowerViewModel, onDismiss: () -> Unit) {
+    val c = cdsColors
+    val saved = remember { vm.loadPowerCredentials() }
+    var reuse by remember { mutableStateOf(vm.reuseJwCredentials) }
+    var username by remember { mutableStateOf(saved?.first.orEmpty()) }
+    var password by remember { mutableStateOf(saved?.second.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("电费登录账号") },
+        text = {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cdsTap(onTap = { reuse = !reuse }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = reuse, onCheckedChange = { reuse = it })
+                    Column {
+                        Text("复用教务学号和密码", color = c.ink, fontSize = CdsType.body)
+                        Text("使用教务自动登录保存的凭据", color = c.muted, fontSize = CdsType.caption)
+                    }
+                }
+                if (!reuse) {
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("统一认证账号") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (reuse) {
+                    vm.updateReuseJwCredentials(true)
+                    vm.updateAutoLoginEnabled(true)
+                } else {
+                    vm.updateReuseJwCredentials(false)
+                    vm.savePowerCredentials(username, password)
+                }
+                onDismiss()
+            }) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 private val updatedFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")

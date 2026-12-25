@@ -62,11 +62,11 @@ import kotlin.math.roundToInt
 fun TodayScreen(vm: JwViewModel) {
     val c = cdsColors
     val today = remember { LocalDate.now() }
-    val state = vm.scheduleState
-    val todaySlots = remember(state, vm.week, today) {
+    val state = vm.todayScheduleState
+    val todaySlots = remember(state, vm.todayWeek, today) {
         if (state is ScheduleUiState.Success) {
             state.slots
-                .filter { it.weekday == today.dayOfWeek.value && (it.weeks.isEmpty() || vm.week in it.weeks) }
+                .filter { it.weekday == today.dayOfWeek.value && (it.weeks.isEmpty() || vm.todayWeek in it.weeks) }
                 .sortedBy { it.startPeriod }
         } else {
             emptyList()
@@ -114,11 +114,11 @@ fun TodayScreen(vm: JwViewModel) {
                 )
             }
             if (state is ScheduleUiState.Success) {
-                val notCurrent = vm.currentWeek != null && vm.week != vm.currentWeek
+                val notCurrent = vm.todayCurrentWeek != null && vm.todayWeek != vm.todayCurrentWeek
                 val label = when {
-                    notCurrent -> "非本周 · 第 ${vm.week} 周"
-                    vm.currentWeek != null -> "本周 · 第 ${vm.week} 周"
-                    else -> "第 ${vm.week} 周"
+                    notCurrent -> "非本周 · 第 ${vm.todayWeek} 周"
+                    vm.todayCurrentWeek != null -> "本周 · 第 ${vm.todayWeek} 周"
+                    else -> "第 ${vm.todayWeek} 周"
                 }
                 CdsPill(text = label, color = if (notCurrent) c.warning else c.brand)
             }
@@ -166,7 +166,7 @@ fun TodayScreen(vm: JwViewModel) {
                             )
                             Spacer(Modifier.height(CdsSpace.xs))
                             Text(
-                                text = "按课表第 ${vm.week} 周显示，可在「课表」页左右滑动切换周次。",
+                                text = "按课表第 ${vm.todayWeek} 周显示，可在「课表」页左右滑动切换周次。",
                                 color = c.muted,
                                 fontSize = CdsType.bodySm,
                             )

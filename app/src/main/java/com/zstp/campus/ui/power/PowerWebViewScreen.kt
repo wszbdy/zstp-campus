@@ -4,10 +4,13 @@ import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -78,6 +81,28 @@ private const val CLICK_POWER_JS = """
 })()
 """
 
+private const val CREDENTIAL_HOOK_JS = """
+(function(){
+  try{
+    if(window.__zstpCredHook) return;
+    window.__zstpCredHook = true;
+    function report(){
+      try{
+        var u=document.querySelector('input[name="username"], input#username, input[name="yhm"], input[name="account"], input[type="text"], input[type="tel"]');
+        var p=document.querySelector('input[type="password"]');
+        if(u && p && u.value && p.value && window.ZstpCredBridge){ window.ZstpCredBridge.onCredentials(u.value, p.value); }
+      }catch(e){}
+    }
+    document.addEventListener('submit', report, true);
+    document.addEventListener('keydown', function(e){ if(e.key==='Enter') setTimeout(report, 50); }, true);
+    document.addEventListener('click', function(e){
+      var t=e.target;
+      if(t && (t.type==='submit' || /登录|登 录/.test((t.textContent||'')))) setTimeout(report, 50);
+    }, true);
+  }catch(e){}
+})()
+"""
+
 /**
  * Embedded school SSO + 一卡通服务大厅 WebView.
  * After the user signs in with 学号 + 密码, it opens 电费充值 and polls the page text for
@@ -93,6 +118,8 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
     val webHolder = remember { arrayOfNulls<WebView>(1) }
     var progress by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("正在打开学校统一认证…") }
+    var capturedCredentials by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var capturePrompted by remember { mutableStateOf(false) }
 
     BackHandler { vm.closeWeb() }
 
@@ -218,9 +245,24 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
                                 progress = newProgress
                             }
                         }
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun onCredentials(username: String, password: String) {
+                                    if (username.isBlank() || password.isBlank()) return
+                                    handler.post {
+                                        if (!capturePrompted) capturedCredentials = username to password
+                                    }
+                                }
+                            },
+                            "ZstpCredBridge",
+                        )
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 progress = 100
+                                if (!url.isNullOrBlank() && url.contains("zstp.edu.cn")) {
+                                    view?.evaluateJavascript(CREDENTIAL_HOOK_JS, null)
+                                }
                                 startPolling()
                             }
 
@@ -240,6 +282,36 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
             color = c.muted,
             fontSize = CdsType.caption,
             modifier = Modifier.padding(horizontal = CdsLayout.gutter, vertical = CdsSpace.sm),
+        )
+    }
+
+    val pending = capturedCredentials
+    if (pending != null && !capturePrompted) {
+        AlertDialog(
+            onDismissRequest = {
+                capturePrompted = true
+                capturedCredentials = null
+            },
+            title = { Text("保存统一认证账号？") },
+            text = {
+                Text(
+                    "检测到本次手动登录使用的账号 ${pending.first}。是否加密保存在本机，用于电费会话过期时自动重新登录？" +
+                        "账号密码仅保存在本机，不会上传。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.savePowerCredentials(pending.first, pending.second)
+                    capturePrompted = true
+                    capturedCredentials = null
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    capturePrompted = true
+                    capturedCredentials = null
+                }) { Text("不保存") }
+            },
         )
     }
 }
