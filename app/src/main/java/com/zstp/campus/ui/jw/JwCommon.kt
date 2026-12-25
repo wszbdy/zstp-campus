@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zstp.campus.ui.common.AppIcons
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsRadius
@@ -45,7 +44,7 @@ fun JwBackHeader(title: String, onBack: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                imageVector = AppIcons.ArrowBack,
                 contentDescription = "返回",
                 tint = c.ink,
                 modifier = Modifier.size(20.dp),

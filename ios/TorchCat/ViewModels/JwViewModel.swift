@@ -312,6 +312,14 @@ final class JwViewModel: ObservableObject {
         if case .error = loginState { loginState = .idle }
     }
 
+    /// Called when another flow (power SSO reusing JW credentials) found the JW password invalid.
+    func markCredentialInvalidated() {
+        repo.clearCredentials()
+        repo.autoLoginEnabled = false
+        autoLoginEnabled = false
+        hasSavedCredentials = false
+    }
+
     func updateAutoLoginEnabled(_ enabled: Bool) {
         if enabled {
             repo.autoLoginEnabled = true

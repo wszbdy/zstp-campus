@@ -34,10 +34,6 @@ struct StudyView: View {
                 Text("学习")
                     .font(.system(size: CdsType.display, weight: .bold))
                     .foregroundStyle(c.ink)
-                Spacer().frame(height: CdsSpace.xs)
-                Text("成绩与四六级")
-                    .font(.system(size: CdsType.bodySm))
-                    .foregroundStyle(c.inkSecondary)
 
                 Spacer().frame(height: CdsSpace.xl)
                 studyEntry(

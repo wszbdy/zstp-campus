@@ -86,7 +86,8 @@ class JwRepository(context: Context) {
     fun loadCredentials(): Pair<String, String>? =
         if (store.autoLoginEnabled) vault.load(CredentialDomain.JW) else null
 
-    fun hasStoredCredentials(): Boolean = vault.load(CredentialDomain.JW) != null
+    /** Pure SharedPreferences read: avoids Keystore decrypt on cold start. */
+    fun hasStoredCredentials(): Boolean = vault.username(CredentialDomain.JW) != null
 
     fun clearCredentials() {
         vault.clear(CredentialDomain.JW)

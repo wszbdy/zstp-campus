@@ -9,12 +9,12 @@ import androidx.lifecycle.viewModelScope
 import com.zstp.campus.data.auth.CredentialDomain
 import com.zstp.campus.data.auth.CredentialVault
 import com.zstp.campus.data.auth.SessionCheckGate
+import com.zstp.campus.data.jw.JwStore
 import com.zstp.campus.data.power.CachedPower
+import com.zstp.campus.data.power.PowerCredentialPolicy
 import com.zstp.campus.data.power.PowerHistorySummary
 import com.zstp.campus.data.power.PowerPoint
 import com.zstp.campus.data.power.PowerReading
-import com.zstp.campus.data.power.PowerSessionChecker
-import com.zstp.campus.data.power.PowerSessionStatus
 import com.zstp.campus.data.power.PowerStore
 import com.zstp.campus.data.power.addPowerPoint
 import com.zstp.campus.data.power.isLowBalance
@@ -33,12 +33,18 @@ sealed interface PowerUiState {
     data class Error(val message: String) : PowerUiState
 }
 
-/** Holds the dorm electricity reading, daily history, low-balance alert and silent SSO login. */
+/**
+ * Holds the dorm electricity reading, daily history, low-balance alert and one-channel
+ * "open app -> refresh balance" flow (5 minute debounce, silent on background failures).
+ */
 class PowerViewModel(app: Application) : AndroidViewModel(app) {
     private val store = PowerStore(app)
     private val vault = CredentialVault(app)
-    private val sessionGate = SessionCheckGate(60_000L)
-    private var sessionChecking = false
+    private val refreshGate = SessionCheckGate(300_000L)
+    private var refreshRunning = false
+
+    /** Bound by the scaffold so invalidating JW credentials also refreshes the JW screen state. */
+    var onJwCredentialInvalidated: (() -> Unit)? = null
 
     var state by mutableStateOf<PowerUiState>(PowerUiState.Empty)
         private set
@@ -48,11 +54,13 @@ class PowerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var reuseJwCredentials by mutableStateOf(store.reuseJwCredentials)
         private set
-    var hasPowerCredentials by mutableStateOf(vault.load(CredentialDomain.POWER) != null)
+    var hasPowerCredentials by mutableStateOf(vault.username(CredentialDomain.POWER) != null)
         private set
     var savedPowerUsername by mutableStateOf(vault.username(CredentialDomain.POWER))
         private set
     var manualVerificationNeeded by mutableStateOf(false)
+        private set
+    var refreshing by mutableStateOf(false)
         private set
 
     init {
@@ -77,7 +85,11 @@ class PowerViewModel(app: Application) : AndroidViewModel(app) {
         webVisible = false
     }
 
-    fun onReading(reading: PowerReading) {
+    /**
+     * Saves a reading. [fromBackground] readings come from the headless refresh: they must never
+     * close or disturb the visible manual WebView page.
+     */
+    fun onReading(reading: PowerReading, fromBackground: Boolean = false) {
         val now = System.currentTimeMillis()
         val today = java.time.LocalDate.now().toEpochDay()
         val previous = store.load()
@@ -91,13 +103,16 @@ class PowerViewModel(app: Application) : AndroidViewModel(app) {
             history = history,
             summary = summarizePowerHistory(history, reading.kwh),
         )
-        webVisible = false
+        manualVerificationNeeded = false
+        store.lastSessionCheckAt = now
+        if (!fromBackground) webVisible = false
         if (isLowBalance(reading.kwh) && store.lastLowNotifiedDay != today) {
             store.lastLowNotifiedDay = today
             PowerNotifier.notifyLow(getApplication(), reading.kwh)
         }
     }
 
+    /** Only used by the visible WebView; background failures silently keep the cached reading. */
     fun onWebError(message: String) {
         webVisible = false
         state = PowerUiState.Error(message)
@@ -136,47 +151,57 @@ class PowerViewModel(app: Application) : AndroidViewModel(app) {
         if (reuseJwCredentials) vault.load(CredentialDomain.JW) else vault.load(CredentialDomain.POWER)
 
     /**
-     * ON_START probe with 60s debounce: if ecardhall cookie is still valid do nothing; otherwise
-     * run the headless SSO login once (with 20s timeout) and silently refresh cookies.
+     * ON_START entry point: one headless WebView refreshes the balance when due (5 min debounce).
+     * Skips without touching the WebView when auto-login is off, or when there is neither a
+     * campus cookie nor a saved credential. A real attempt always records lastSessionCheckAt.
      */
-    fun checkSessionOnStart() {
+    fun refreshOnStart() {
         val now = System.currentTimeMillis()
-        if (!sessionGate.shouldCheck(now, store.lastSessionCheckAt, sessionChecking)) return
-        if (!autoLoginEnabled) {
-            store.lastSessionCheckAt = now
-            return
-        }
+        if (!refreshGate.shouldCheck(now, store.lastSessionCheckAt, refreshRunning)) return
+        if (!autoLoginEnabled) return
+        if (webVisible) return
         val creds = effectiveCredentials()
-        if (creds == null) {
-            store.lastSessionCheckAt = now
-            return
-        }
-        sessionChecking = true
+        if (creds == null && !PowerAutoRefreshRunner.hasCampusCookie()) return
+
+        refreshRunning = true
+        refreshing = true
+        val usedReuse = reuseJwCredentials
         viewModelScope.launch {
             try {
-                when (val status = PowerSessionChecker.check()) {
-                    PowerSessionStatus.Valid -> manualVerificationNeeded = false
-                    is PowerSessionStatus.Error -> Unit
-                    PowerSessionStatus.Invalid -> {
-                        when (val result = PowerSilentLoginRunner.run(getApplication(), creds.first, creds.second)) {
-                            PowerSilentLoginResult.Success -> manualVerificationNeeded = false
-                            PowerSilentLoginResult.NeedManualVerification -> manualVerificationNeeded = true
-                            is PowerSilentLoginResult.BadCredential -> {
-                                vault.clear(CredentialDomain.POWER)
-                                hasPowerCredentials = false
-                                savedPowerUsername = null
-                                store.autoLoginEnabled = false
-                                autoLoginEnabled = false
-                                manualVerificationNeeded = false
-                            }
-                            is PowerSilentLoginResult.Error -> Unit
-                        }
-                    }
+                val result = PowerAutoRefreshRunner.run(getApplication(), creds) { reading ->
+                    onReading(reading, fromBackground = true)
+                }
+                when (result) {
+                    PowerAutoRefreshResult.Success -> manualVerificationNeeded = false
+                    PowerAutoRefreshResult.NeedManualVerification -> manualVerificationNeeded = true
+                    is PowerAutoRefreshResult.BadCredential -> applyBadCredential(usedReuse)
+                    is PowerAutoRefreshResult.Error -> Unit
                 }
             } finally {
-                sessionChecking = false
+                refreshRunning = false
+                refreshing = false
                 store.lastSessionCheckAt = System.currentTimeMillis()
             }
         }
+    }
+
+    private fun applyBadCredential(usedReuseJw: Boolean) {
+        manualVerificationNeeded = false
+        val effect = PowerCredentialPolicy.onBadCredential(usedReuseJw)
+        vault.clear(effect.domainToClear)
+        if (effect.clearPowerCredentialState) {
+            hasPowerCredentials = false
+            savedPowerUsername = null
+        }
+        if (effect.disableJwAutoLogin) {
+            JwStore(getApplication()).autoLoginEnabled = false
+            onJwCredentialInvalidated?.invoke()
+        }
+        if (effect.clearReuseJw) {
+            store.reuseJwCredentials = false
+            reuseJwCredentials = false
+        }
+        store.autoLoginEnabled = false
+        autoLoginEnabled = false
     }
 }

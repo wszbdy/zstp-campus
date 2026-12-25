@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -44,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zstp.campus.data.power.parsePowerReading
+import com.zstp.campus.ui.common.AppIcons
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.theme.cds.CdsLayout
 import com.zstp.campus.ui.theme.cds.CdsRadius
@@ -52,56 +51,14 @@ import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 import org.json.JSONTokener
 
-private const val POWER_HOME_URL = "https://ecardhall.zstp.edu.cn/"
 private const val POLL_MS = 900L
 
 private class PollState {
     var found = false
     var polling = false
     var clickAttempts = 0
+    var allowedPage = false
 }
-
-private const val TEXT_JS =
-    "(function(){try{return document.body?document.body.innerText:''}catch(e){return ''}})()"
-
-private const val CLICK_POWER_JS = """
-(function(){
-  try{
-    var all=document.querySelectorAll('*');
-    for(var i=0;i<all.length;i++){
-      var el=all[i];
-      if(el.children.length===0 && (el.textContent||'').trim()==='电费充值'){
-        el.click();
-        if(el.parentElement){ el.parentElement.click(); }
-        return 'clicked';
-      }
-    }
-  }catch(e){}
-  return 'none';
-})()
-"""
-
-private const val CREDENTIAL_HOOK_JS = """
-(function(){
-  try{
-    if(window.__zstpCredHook) return;
-    window.__zstpCredHook = true;
-    function report(){
-      try{
-        var u=document.querySelector('input[name="username"], input#username, input[name="yhm"], input[name="account"], input[type="text"], input[type="tel"]');
-        var p=document.querySelector('input[type="password"]');
-        if(u && p && u.value && p.value && window.ZstpCredBridge){ window.ZstpCredBridge.onCredentials(u.value, p.value); }
-      }catch(e){}
-    }
-    document.addEventListener('submit', report, true);
-    document.addEventListener('keydown', function(e){ if(e.key==='Enter') setTimeout(report, 50); }, true);
-    document.addEventListener('click', function(e){
-      var t=e.target;
-      if(t && (t.type==='submit' || /登录|登 录/.test((t.textContent||'')))) setTimeout(report, 50);
-    }, true);
-  }catch(e){}
-})()
-"""
 
 /**
  * Embedded school SSO + 一卡通服务大厅 WebView.
@@ -120,6 +77,12 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
     var status by remember { mutableStateOf("正在打开学校统一认证…") }
     var capturedCredentials by remember { mutableStateOf<Pair<String, String>?>(null) }
     var capturePrompted by remember { mutableStateOf(false) }
+
+    fun stopCredentialCapture() {
+        capturePrompted = true
+        capturedCredentials = null
+        webHolder[0]?.evaluateJavascript("window.__zstpCredHook=false", null)
+    }
 
     BackHandler { vm.closeWeb() }
 
@@ -149,7 +112,7 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
                     pollState.polling = false
                     return
                 }
-                web.evaluateJavascript(TEXT_JS) { raw ->
+                web.evaluateJavascript(PowerWebJs.TEXT_JS) { raw ->
                     if (pollState.found) return@evaluateJavascript
                     val text = runCatching { JSONTokener(raw).nextValue() as? String ?: "" }.getOrDefault("")
                     val reading = parsePowerReading(text)
@@ -165,7 +128,7 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
                     if (text.contains("电费充值") && pollState.clickAttempts < 2) {
                         pollState.clickAttempts++
                         status = "已进入服务大厅，正在打开电费查询…"
-                        web.evaluateJavascript(CLICK_POWER_JS) { }
+                        web.evaluateJavascript(PowerWebJs.CLICK_POWER_JS) { }
                     } else if (loginPage) {
                         status = "请使用学号 + 密码登录学校统一认证"
                     } else {
@@ -199,7 +162,7 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    imageVector = AppIcons.ArrowBack,
                     contentDescription = "关闭",
                     tint = c.ink,
                     modifier = Modifier.size(20.dp),
@@ -251,17 +214,24 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
                                 fun onCredentials(username: String, password: String) {
                                     if (username.isBlank() || password.isBlank()) return
                                     handler.post {
-                                        if (!capturePrompted) capturedCredentials = username to password
+                                        if (pollState.allowedPage && !capturePrompted && capturedCredentials == null) {
+                                            capturedCredentials = username to password
+                                        }
                                     }
                                 }
                             },
                             "ZstpCredBridge",
                         )
                         webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                pollState.allowedPage = PowerWebJs.isAllowedSchoolHost(url)
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 progress = 100
-                                if (!url.isNullOrBlank() && url.contains("zstp.edu.cn")) {
-                                    view?.evaluateJavascript(CREDENTIAL_HOOK_JS, null)
+                                pollState.allowedPage = PowerWebJs.isAllowedSchoolHost(url)
+                                if (pollState.allowedPage && !capturePrompted && capturedCredentials == null) {
+                                    view?.evaluateJavascript(PowerWebJs.CREDENTIAL_HOOK_JS, null)
                                 }
                                 startPolling()
                             }
@@ -272,7 +242,7 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
                             ): Boolean = false
                         }
                         webHolder[0] = this
-                        loadUrl(POWER_HOME_URL)
+                        loadUrl(PowerWebJs.HOME_URL)
                     }
                 },
             )
@@ -288,10 +258,7 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
     val pending = capturedCredentials
     if (pending != null && !capturePrompted) {
         AlertDialog(
-            onDismissRequest = {
-                capturePrompted = true
-                capturedCredentials = null
-            },
+            onDismissRequest = { stopCredentialCapture() },
             title = { Text("保存统一认证账号？") },
             text = {
                 Text(
@@ -302,15 +269,11 @@ fun PowerWebViewScreen(vm: PowerViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     vm.savePowerCredentials(pending.first, pending.second)
-                    capturePrompted = true
-                    capturedCredentials = null
+                    stopCredentialCapture()
                 }) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    capturePrompted = true
-                    capturedCredentials = null
-                }) { Text("不保存") }
+                TextButton(onClick = { stopCredentialCapture() }) { Text("不保存") }
             },
         )
     }

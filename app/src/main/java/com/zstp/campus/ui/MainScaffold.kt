@@ -9,15 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +24,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zstp.campus.ui.common.AppIcons
 import com.zstp.campus.ui.common.CdsLiquidTabBar
 import com.zstp.campus.ui.common.CdsTabItem
 import com.zstp.campus.ui.jw.JwLoginDialog
@@ -47,11 +41,11 @@ import com.zstp.campus.ui.theme.cds.CdsMotion
 import com.zstp.campus.ui.theme.cds.cdsColors
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-    Today("今日课程", Icons.Outlined.WbSunny),
-    Schedule("课表", Icons.Outlined.CalendarMonth),
-    Study("学习", Icons.Outlined.School),
-    Life("生活", Icons.Outlined.WaterDrop),
-    Mine("我的", Icons.Outlined.Person),
+    Today("今日课程", AppIcons.WbSunny),
+    Schedule("课表", AppIcons.CalendarMonth),
+    Study("学习", AppIcons.School),
+    Life("生活", AppIcons.WaterDrop),
+    Mine("我的", AppIcons.Person),
 }
 
 private val mainTabs = MainTab.entries.map { CdsTabItem(it.label, it.icon) }
@@ -80,21 +74,21 @@ fun MainScaffold() {
     )
     var tab by remember { mutableStateOf(MainTab.Today) }
 
-    // Session probes run on every ON_START (cold start + returning from background); ViewModels debounce 60s.
+    // Session probes run on ON_START only (cold start + returning from background); each VM gates itself.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
                 vm.checkSessionOnStart()
-                powerVm.checkSessionOnStart()
+                powerVm.refreshOnStart()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(Unit) {
-        vm.checkSessionOnStart()
-        powerVm.checkSessionOnStart()
+    DisposableEffect(vm, powerVm) {
+        powerVm.onJwCredentialInvalidated = { vm.markCredentialInvalidated() }
+        onDispose { powerVm.onJwCredentialInvalidated = null }
     }
 
     Box(Modifier.fillMaxSize()) {

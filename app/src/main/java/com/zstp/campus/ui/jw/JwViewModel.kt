@@ -340,6 +340,14 @@ class JwViewModel(app: Application) : AndroidViewModel(app) {
         if (loginState is LoginUiState.Error) loginState = LoginUiState.Idle
     }
 
+    /** Called when another flow (power SSO reusing JW credentials) found the JW password invalid. */
+    fun markCredentialInvalidated() {
+        repo.clearCredentials()
+        repo.autoLoginEnabled = false
+        autoLoginEnabled = false
+        hasSavedCredentials = false
+    }
+
     fun updateAutoLoginEnabled(enabled: Boolean) {
         if (enabled) {
             repo.autoLoginEnabled = true

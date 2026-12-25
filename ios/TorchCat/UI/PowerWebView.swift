@@ -1,25 +1,6 @@
 import SwiftUI
 import WebKit
 
-private let powerHomeURL = "https://ecardhall.zstp.edu.cn/"
-private let powerTextJS = "(function(){try{return document.body?document.body.innerText:''}catch(e){return ''}})()"
-private let clickPowerJS = """
-(function(){
-  try{
-    var all=document.querySelectorAll('*');
-    for(var i=0;i<all.length;i++){
-      var el=all[i];
-      if(el.children.length===0 && (el.textContent||'').trim()==='电费充值'){
-        el.click();
-        if(el.parentElement){ el.parentElement.click(); }
-        return 'clicked';
-      }
-    }
-  }catch(e){}
-  return 'none';
-})()
-"""
-
 struct CapturedCredentials: Identifiable {
     let id = UUID()
     let username: String
@@ -71,6 +52,7 @@ struct PowerWebView: View {
             PowerWebContainer(
                 status: $status,
                 progress: $progress,
+                captureEnabled: !credentialPrompted && capturedCredentials == nil,
                 onReading: { reading in vm.onReading(reading) },
                 onCredentials: { username, password in
                     if !credentialPrompted, capturedCredentials == nil, !username.isEmpty, !password.isEmpty {
@@ -95,46 +77,22 @@ struct PowerWebView: View {
                 message: Text("检测到本次手动登录使用的账号 \(item.username)。是否加密保存在本机，用于电费会话过期时自动重新登录？账号密码仅保存在本机，不会上传。"),
                 primaryButton: .default(Text("保存")) {
                     credentialPrompted = true
+                    capturedCredentials = nil
                     vm.savePowerCredentials(username: item.username, password: item.password)
                 },
                 secondaryButton: .cancel(Text("不保存")) {
                     credentialPrompted = true
+                    capturedCredentials = nil
                 }
             )
         }
     }
 }
 
-
-private let credentialHookJS = """
-(function(){
-  try{
-    var host = location.hostname || '';
-    if(host.indexOf('zstp.edu.cn') < 0) return;
-    if(window.__zstpCredHook) return;
-    window.__zstpCredHook = true;
-    function report(){
-      try{
-        var u=document.querySelector('input[name="username"], input#username, input[name="yhm"], input[name="account"], input[type="text"], input[type="tel"]');
-        var p=document.querySelector('input[type="password"]');
-        if(u && p && u.value && p.value && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zstpCred){
-          window.webkit.messageHandlers.zstpCred.postMessage({username: u.value, password: p.value});
-        }
-      }catch(e){}
-    }
-    document.addEventListener('submit', report, true);
-    document.addEventListener('keydown', function(e){ if(e.key==='Enter') setTimeout(report, 50); }, true);
-    document.addEventListener('click', function(e){
-      var t=e.target;
-      if(t && (t.type==='submit' || /登录|登 录/.test((t.textContent||'')))) setTimeout(report, 50);
-    }, true);
-  }catch(e){}
-})()
-"""
-
 private struct PowerWebContainer: UIViewRepresentable {
     @Binding var status: String
     @Binding var progress: Double
+    let captureEnabled: Bool
     let onReading: (PowerReading) -> Void
     let onCredentials: (String, String) -> Void
 
@@ -146,7 +104,6 @@ private struct PowerWebContainer: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.userContentController.add(context.coordinator, name: "zstpCred")
-        config.userContentController.addUserScript(WKUserScript(source: credentialHookJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
@@ -157,13 +114,15 @@ private struct PowerWebContainer: UIViewRepresentable {
                 coordinator?.parent.progress = value
             }
         }
-        if let url = URL(string: powerHomeURL) {
+        if let url = URL(string: PowerWebJs.homeURL) {
             webView.load(URLRequest(url: url))
         }
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {}
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.parent = self
+    }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.stop()
@@ -176,6 +135,8 @@ private struct PowerWebContainer: UIViewRepresentable {
         private var polling = false
         private var found = false
         private var clickAttempts = 0
+        private var allowedPage = false
+        private var credentialCaptured = false
 
         init(_ parent: PowerWebContainer) {
             self.parent = parent
@@ -193,18 +154,38 @@ private struct PowerWebContainer: UIViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.name == "zstpCred", let body = message.body as? [String: Any],
+            guard message.name == "zstpCred",
+                  allowedPage,
+                  parent.captureEnabled,
+                  !credentialCaptured,
+                  let body = message.body as? [String: Any],
                   let username = body["username"] as? String,
-                  let password = body["password"] as? String
+                  let password = body["password"] as? String,
+                  !username.isEmpty, !password.isEmpty
             else { return }
-            DispatchQueue.main.async {
-                self.parent.onCredentials(username, password)
+            credentialCaptured = true
+            webView?.evaluateJavaScript("window.__zstpCredHook=false", completionHandler: nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onCredentials(username, password)
             }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            allowedPage = PowerWebJs.isAllowedSchoolHost(navigationAction.request.url?.absoluteString)
+            decisionHandler(.allow)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             DispatchQueue.main.async {
                 self.parent.progress = 1.0
+            }
+            allowedPage = PowerWebJs.isAllowedSchoolHost(webView.url?.absoluteString)
+            if allowedPage, parent.captureEnabled, !credentialCaptured {
+                webView.evaluateJavaScript(PowerWebJs.credentialHookJS, completionHandler: nil)
             }
             startPolling()
         }
@@ -226,7 +207,7 @@ private struct PowerWebContainer: UIViewRepresentable {
                 polling = false
                 return
             }
-            webView.evaluateJavaScript(powerTextJS) { [weak self] result, _ in
+            webView.evaluateJavaScript(PowerWebJs.textJS) { [weak self] result, _ in
                 guard let self, !self.found else { return }
                 let text = result as? String ?? ""
                 if let reading = parsePowerReading(text) {
@@ -242,7 +223,7 @@ private struct PowerWebContainer: UIViewRepresentable {
                     DispatchQueue.main.async {
                         self.parent.status = "已进入服务大厅，正在打开电费查询…"
                     }
-                    webView.evaluateJavaScript(clickPowerJS, completionHandler: nil)
+                    webView.evaluateJavaScript(PowerWebJs.clickPowerJS, completionHandler: nil)
                 } else if loginPage {
                     DispatchQueue.main.async {
                         self.parent.status = "请使用学号 + 密码登录学校统一认证"

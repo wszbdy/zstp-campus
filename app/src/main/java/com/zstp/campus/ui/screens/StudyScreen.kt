@@ -14,10 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zstp.campus.ui.common.AppIcons
 import com.zstp.campus.ui.common.CdsRoute
 import com.zstp.campus.ui.jw.CetScreen
 import com.zstp.campus.ui.jw.GradesScreen
@@ -77,16 +74,9 @@ fun StudyScreen(vm: JwViewModel) {
             fontSize = CdsType.display,
             fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(CdsSpace.xs))
-        Text(
-            text = "成绩与四六级",
-            color = c.inkSecondary,
-            fontSize = CdsType.bodySm,
-        )
-
         Spacer(Modifier.height(CdsSpace.xl))
         StudyEntry(
-            icon = Icons.Outlined.EmojiEvents,
+            icon = AppIcons.EmojiEvents,
             tint = c.brand,
             title = "成绩绩点",
             subtitle = "学期成绩 · 加权均分 · 绩点",
@@ -94,7 +84,7 @@ fun StudyScreen(vm: JwViewModel) {
         )
         Spacer(Modifier.height(CdsSpace.md))
         StudyEntry(
-            icon = Icons.Outlined.Translate,
+            icon = AppIcons.Translate,
             tint = c.accent,
             title = "四六级",
             subtitle = "中国教育考试网官方查询",
@@ -152,7 +142,7 @@ private fun StudyEntry(
                 )
             }
             Icon(
-                imageVector = Icons.Outlined.ChevronRight,
+                imageVector = AppIcons.ChevronRight,
                 contentDescription = null,
                 tint = c.muted,
                 modifier = Modifier.size(20.dp),

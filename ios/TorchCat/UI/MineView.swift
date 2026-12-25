@@ -8,14 +8,50 @@ enum MineDialog: String, Identifiable {
     var id: String { rawValue }
 }
 
+private enum PowerLoginMode {
+    case off
+    case reuseJw
+    case independent
+}
+
 struct MineView: View {
     @Environment(\.cds) private var c
     @ObservedObject var vm: JwViewModel
     @ObservedObject var powerVM: PowerViewModel
     @State private var dialog: MineDialog?
+    @State private var showPowerDialog = false
 
     private var version: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+    }
+
+    private var profileTitle: String {
+        if vm.loggedIn {
+            return vm.account.isEmpty ? "已登录教务" : vm.account
+        }
+        return "未登录"
+    }
+
+    private var jwAutoSubtitle: String {
+        if !vm.autoLoginEnabled {
+            return "已关闭 · 关闭会清除已保存的教务密码"
+        }
+        return vm.hasSavedCredentials
+            ? "登录失效时自动重新登录并继续导入课表"
+            : "已开启 · 登录教务时勾选「记住密码并自动登录」即可保存凭据"
+    }
+
+    private var powerAutoSubtitle: String {
+        if !powerVM.autoLoginEnabled {
+            return "已关闭 · 关闭会清除已保存的电费密码"
+        }
+        if powerVM.reuseJwCredentials {
+            return "复用教务账号密码 · 点击切换登录方式"
+        }
+        if powerVM.hasPowerCredentials {
+            return "独立账号 \(powerVM.savedPowerUsername ?? "") · 点击切换登录方式"
+        }
+        return "未设置 · 点击选择登录方式"
     }
 
     var body: some View {
@@ -32,12 +68,6 @@ struct MineView: View {
                 autoLoginCard
                 Spacer().frame(height: CdsSpace.lg)
                 rowsCard
-                Spacer().frame(height: CdsSpace.xl)
-                Text("数据只保存在本机，不接入广告或第三方统计；电费查询只读，不执行充值；蓝牙水控用完请及时结束用水。")
-                    .font(.system(size: CdsType.bodySm))
-                    .foregroundStyle(c.muted)
-                    .lineSpacing(4)
-                    .padding(.horizontal, CdsSpace.xs)
                 Spacer().frame(height: CdsSpace.xxl)
             }
             .padding(.horizontal, CdsSpace.lg)
@@ -47,7 +77,7 @@ struct MineView: View {
             case .logout:
                 return Alert(
                     title: Text("退出教务登录"),
-                    message: Text("将清除本机保存的正方教务登录会话，不影响学校账号；已导入的课表与已查询的成绩缓存仍可离线查看。"),
+                    message: Text("将清除本机保存的正方教务登录会话和已保存的教务密码，不影响学校账号；已导入的课表与已查询的成绩缓存仍可离线查看。"),
                     primaryButton: .destructive(Text("退出")) { vm.logout() },
                     secondaryButton: .cancel(Text("取消"))
                 )
@@ -76,6 +106,10 @@ struct MineView: View {
                 )
             }
         }
+        .sheet(isPresented: $showPowerDialog) {
+            PowerLoginSheet(vm: powerVM)
+                .environment(\.cds, c)
+        }
     }
 
     private var profileCard: some View {
@@ -88,58 +122,55 @@ struct MineView: View {
                     .background(c.s1)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vm.loggedIn ? "已登录教务" : "未登录")
+                    Text(profileTitle)
                         .font(.system(size: CdsType.titleLg, weight: .semibold))
                         .foregroundStyle(c.ink)
-                    Text(vm.loggedIn && !vm.account.isEmpty ? "学号 \(vm.account)" : "登录教务后可导入课表、查成绩")
+                    Text(vm.loggedIn ? "教务在线" : "登录后可导入课表、查成绩")
                         .font(.system(size: CdsType.bodySm))
                         .foregroundStyle(c.inkSecondary)
                 }
                 Spacer()
-                CdsPill(text: vm.loggedIn ? "教务在线" : "未登录", color: vm.loggedIn ? c.success : c.muted)
+                Button(vm.loggedIn ? "退出" : "登录") {
+                    if vm.loggedIn {
+                        dialog = .logout
+                    } else {
+                        vm.openLogin()
+                    }
+                }
+                .font(.system(size: CdsType.bodySm, weight: .medium))
+                .foregroundStyle(c.brand)
+                .buttonStyle(CdsTapStyle())
             }
         }
     }
 
     private var autoLoginCard: some View {
         CdsCard(padding: CdsSpace.md) {
-            VStack(alignment: .leading, spacing: CdsSpace.md) {
+            VStack(alignment: .leading, spacing: 0) {
                 Toggle(isOn: Binding(
                     get: { vm.autoLoginEnabled },
                     set: { vm.updateAutoLoginEnabled($0) }
                 )) {
-                    autoLoginLabel(
-                        title: "教务自动登录",
-                        subtitle: !vm.autoLoginEnabled
-                            ? "已关闭 · 关闭会清除已保存的教务密码"
-                            : (vm.hasSavedCredentials
-                                ? "登录失效时自动重新登录并继续导入课表"
-                                : "已开启 · 登录教务时勾选「记住密码并自动登录」即可保存凭据")
-                    )
+                    autoLoginLabel(title: "教务自动登录", subtitle: jwAutoSubtitle)
                 }
+                .padding(.vertical, CdsSpace.sm)
                 Hairline()
-                Toggle(isOn: Binding(
-                    get: { powerVM.autoLoginEnabled },
-                    set: { powerVM.updateAutoLoginEnabled($0) }
-                )) {
-                    autoLoginLabel(
-                        title: "电费自动登录",
-                        subtitle: !powerVM.autoLoginEnabled
-                            ? "已关闭 · 关闭会清除已保存的电费密码"
-                            : (powerVM.reuseJwCredentials
-                                ? "复用教务账号密码，会话过期时自动登录统一认证"
-                                : (powerVM.hasPowerCredentials
-                                    ? "已保存账号 \(powerVM.savedPowerUsername ?? "")，会话过期时自动登录"
-                                    : "未设置统一认证账号 · 可在「生活」页设置"))
-                    )
+                HStack(alignment: .center, spacing: CdsSpace.sm) {
+                    Button {
+                        showPowerDialog = true
+                    } label: {
+                        autoLoginLabel(title: "电费自动登录", subtitle: powerAutoSubtitle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(CdsTapStyle())
+                    Toggle("", isOn: Binding(
+                        get: { powerVM.autoLoginEnabled },
+                        set: { powerVM.updateAutoLoginEnabled($0) }
+                    ))
+                    .labelsHidden()
                 }
-                Hairline()
-                Toggle(isOn: Binding(
-                    get: { powerVM.reuseJwCredentials },
-                    set: { powerVM.updateReuseJwCredentials($0) }
-                )) {
-                    autoLoginLabel(title: "电费复用教务账号密码", subtitle: "电费自动登录直接使用教务学号和密码")
-                }
+                .padding(.vertical, CdsSpace.sm)
             }
         }
     }
@@ -159,23 +190,10 @@ struct MineView: View {
     private var rowsCard: some View {
         CdsCard(padding: CdsSpace.xs) {
             mineRow(
-                icon: "lock",
-                title: "账号与会话",
-                subtitle: vm.loggedIn
-                    ? "已登录\(vm.account.isEmpty ? "" : " · \(vm.account)") · 点击退出"
-                    : "未登录 · 点击登录教务"
-            ) {
-                if vm.loggedIn {
-                    dialog = .logout
-                } else {
-                    vm.openLogin()
-                }
-            }
-            Hairline().padding(.horizontal, CdsSpace.md)
-            mineRow(
                 icon: "info.circle",
                 title: "关于",
-                subtitle: version.isEmpty ? "TorchCat" : "TorchCat v\(version)"
+                subtitle: "TorchCat",
+                trailing: version.isEmpty ? nil : "v\(version)"
             ) {
                 dialog = .about
             }
@@ -190,7 +208,13 @@ struct MineView: View {
         }
     }
 
-    private func mineRow(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+    private func mineRow(
+        icon: String,
+        title: String,
+        subtitle: String,
+        trailing: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: CdsSpace.md) {
                 Image(systemName: icon)
@@ -207,6 +231,11 @@ struct MineView: View {
                         .lineLimit(1)
                 }
                 Spacer()
+                if let trailing {
+                    Text(trailing)
+                        .font(.system(size: CdsType.caption))
+                        .foregroundStyle(c.muted)
+                }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(c.muted)
@@ -216,5 +245,117 @@ struct MineView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(CdsTapStyle())
+    }
+}
+
+private struct PowerLoginSheet: View {
+    @Environment(\.cds) private var c
+    @ObservedObject var vm: PowerViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode: PowerLoginMode = .off
+    @State private var username = ""
+    @State private var password = ""
+    @State private var loaded = false
+
+    private var canSave: Bool {
+        if mode != .independent { return true }
+        return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center) {
+                Text("电费自动登录")
+                    .font(.system(size: CdsType.titleLg, weight: .bold))
+                    .foregroundStyle(c.ink)
+                Spacer()
+                Button("取消") { dismiss() }
+                    .foregroundStyle(c.inkSecondary)
+                Button("保存") { save() }
+                    .foregroundStyle(c.brand)
+                    .fontWeight(.semibold)
+                    .disabled(!canSave)
+            }
+            Spacer().frame(height: CdsSpace.lg)
+
+            modeRow(.off, title: "关闭", subtitle: "停止自动刷新电量，并清除已保存的电费密码")
+            modeRow(.reuseJw, title: "复用教务账号", subtitle: "使用教务自动登录保存的学号和密码")
+            modeRow(.independent, title: "独立账号", subtitle: "单独保存统一认证学号和密码")
+
+            if mode == .independent {
+                Spacer().frame(height: CdsSpace.md)
+                TextField("统一认证账号", text: $username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 11)
+                    .background(c.s1)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(c.ink)
+                Spacer().frame(height: CdsSpace.sm)
+                SecureField("密码", text: $password)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 11)
+                    .background(c.s1)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(c.ink)
+            }
+            Spacer()
+        }
+        .padding(CdsSpace.lg)
+        .background(c.page.ignoresSafeArea())
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if !vm.autoLoginEnabled {
+                mode = .off
+            } else if vm.reuseJwCredentials {
+                mode = .reuseJw
+            } else {
+                mode = .independent
+            }
+            if let saved = vm.loadPowerCredentials() {
+                username = saved.username
+                password = saved.password
+            }
+        }
+    }
+
+    private func modeRow(_ value: PowerLoginMode, title: String, subtitle: String) -> some View {
+        Button {
+            mode = value
+        } label: {
+            HStack(alignment: .center, spacing: CdsSpace.sm) {
+                Image(systemName: mode == value ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(mode == value ? c.brand : c.muted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: CdsType.body, weight: .medium))
+                        .foregroundStyle(c.ink)
+                    Text(subtitle)
+                        .font(.system(size: CdsType.caption))
+                        .foregroundStyle(c.muted)
+                }
+                Spacer()
+            }
+            .padding(.vertical, CdsSpace.sm)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CdsTapStyle())
+    }
+
+    private func save() {
+        switch mode {
+        case .off:
+            vm.updateAutoLoginEnabled(false)
+        case .reuseJw:
+            vm.updateReuseJwCredentials(true)
+            vm.updateAutoLoginEnabled(true)
+        case .independent:
+            vm.updateReuseJwCredentials(false)
+            vm.savePowerCredentials(username: username, password: password)
+        }
+        dismiss()
     }
 }

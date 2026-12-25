@@ -13,24 +13,35 @@
 
   <p>
     <a href="#功能">功能</a> |
+    <a href="#下载与安装">下载与安装</a> |
     <a href="#数据来源">数据来源</a> |
     <a href="#技术栈">技术栈</a> |
-    <a href="#构建">构建</a>
+    <a href="#本地构建">本地构建</a>
   </p>
 
   <p>中山火炬职业技术学院学生自制 Android / iOS 校园助手。<br />
-  把课表、成绩、四六级、宿舍电费和蓝牙水控集中到一个 App：所有数据只保存在本机，无广告、无统计、不上传。</p>
+  把课表、成绩、四六级、宿舍电费和蓝牙水控集中到一个 App，所有数据只保存在本机。</p>
 </div>
 
 ## 功能
 
-- **今日课程**：按课表当前选中的周次 + 今天周几列出课程，按真实时间标记「进行中 / 下一节 / 已结束」并显示倒计时与进度。
-- **课表**：从正方教务一次导入整学期课表；左右滑动切周（跟手拖动 + 松手吸附），只显示当周课程，非本周有标注和「回到本周」；点击月份块展开内联小日历，左右滑月份、点日期跳到对应周；点击学期副标题可选择学年 / 第一、第二学期，查看并离线保存往期课表；登录态失效时用本机保存的账号密码自动重新登录并完成导入。
-- **学习**：成绩绩点（按学期查看总学分 / 加权均分 / 必修绩点；已出成绩的学期缓存本机，进入不重复联网，可手动刷新）；四六级内嵌官方查询页，自动解析并保存笔试总分 / 口试等级。
-- **生活**：
-  - 宿舍电费：学校统一认证 WebView 登录一卡通，自动打开「电费充值」页读取剩余电量；按天保存历史、趋势曲线、日均用电与预计可用天数，低于 10 度弹窗并发送本地通知。
-  - 宿舍用水：原生 BLE 扫描并连接常工电子蓝牙水控器，点选后自动握手并开启用水，显示计时，可一键「结束用水」。
-- **我的**：教务登录状态与退出（保留离线课表与成绩缓存）、关于、免责声明。
+- **今日课程**：按当前周和今天星期列出课程，标记进行中 / 下一节 / 已结束并显示倒计时。
+- **课表**：从正方教务导入整学期课表，左右滑动切周；点击学期副标题可切换学年 / 学期，查看并离线保存往期课表；登录失效时自动重新登录。
+- **学习**：成绩绩点按学期展示并缓存本机；四六级内嵌官方查询页，自动解析并保存成绩。
+- **生活**：宿舍电费打开 App 自动刷新（5 分钟防抖、低于 10 度提醒），下方直接连接宿舍蓝牙水控。
+- **我的**：统一管理教务 / 电费自动登录方式（关闭 / 复用教务账号 / 独立账号）、关于与免责声明。
+
+## 下载与安装
+
+安装包统一发布在 [GitHub Releases](https://github.com/wszbdy/zstp-campus/releases/latest)：
+
+- **Android**：下载 `app-release-vX.Y.Z.apk`（Android 8.0+，可直接覆盖旧版本安装）。
+
+  ```bash
+  adb install -r app-release-vX.Y.Z.apk
+  ```
+
+- **iOS**：下载最新的未签名 `TorchCat-vX.Y.Z-unsigned.ipa`（iOS 17+）。未上架 TestFlight / App Store，需用爱思助手 / Sideloadly 等工具以 Apple ID 侧载签名（免费 Apple ID 7 天有效，到期重签）。
 
 ## 数据来源
 
@@ -40,40 +51,14 @@
 
 ## 技术栈
 
-- **平台**：Android（Kotlin + Jetpack Compose，minSdk 26）与 iOS 17+（SwiftUI 原生，`ios/`）
-- **语言**：Kotlin 2.4（Android）/ Swift 5（iOS）
-- **UI**：Jetpack Compose + Material 3（Android）、SwiftUI（iOS），共用同一套 CDS 设计 token；液态玻璃底部导航栏
-- **架构**：MVVM（页面状态持有者 + 密封 / 枚举 UI 状态）+ Repository + 纯函数解析层
-- **异步**：Kotlin Coroutines / Flow（Android）、Swift Concurrency / Combine（iOS）
-- **网络**：OkHttp（Android）、URLSession（iOS）；WebView / WKWebView（学校统一认证 / 四六级官方查询页）
-- **蓝牙**：原生 BLE（Android BluetoothLeScanner / BluetoothGatt、iOS CoreBluetooth，服务 0xf1f0）
-- **本地存储**：SharedPreferences（Android）、UserDefaults（iOS）：会话 Cookie、课表、成绩、电费历史、四六级结果
-- **教务对接**：正方教务系统（RSA 加密登录，课表 / 成绩 / 校历 / 作息接口）
-- **构建**：Android 用 Gradle 8.14（Kotlin DSL）+ AGP 8.13，compileSdk / targetSdk 36；iOS 用 XcodeGen 生成 Xcode 工程
-- **测试**：JUnit 4（Android 28 条）、XCTest（iOS 26 条）：解析器 / 节次时间 / 电费 / 水控协议固定样例
-- **混淆与压缩**：Android 用 R8，release 包约 1.8 MB
+- **平台**：Android（Kotlin + Jetpack Compose，minSdk 26）/ iOS 17+（SwiftUI 原生）
+- **UI**：Material 3 + Jetpack Compose / SwiftUI，共用 CDS 设计 token 与液态玻璃底部导航
+- **架构与网络**：MVVM + Repository + 纯函数解析层；OkHttp（Android）/ URLSession（iOS）配合 WebView / WKWebView
+- **蓝牙**：原生 BLE（Android BluetoothLeScanner / BluetoothGatt、iOS CoreBluetooth）
+- **本地存储**：Android Keystore + SharedPreferences / iOS Keychain + UserDefaults（加密凭据、课表、成绩、电费历史）
+- **构建**：Gradle（Kotlin DSL）+ AGP 8.13（compileSdk / targetSdk 36）；XcodeGen 生成 Xcode 工程
 
-## 项目结构
-
-```
-app/src/main/java/com/zstp/campus/   Android 客户端
-  data/jw/      正方教务：登录、课表、成绩、校历、节次
-  data/power/   电费页面解析、历史统计
-  data/water/   常工电子蓝牙水控协议 + BLE 客户端
-  data/cet/     四六级结果解析与存储
-  ui/screens/   今日课程 / 课表 / 学习 / 生活 / 我的
-  ui/jw/        教务页面与组件
-  ui/power/     电费页面
-  ui/water/     蓝牙水控 UI
-  ui/common/    液态玻璃底部栏、按压反馈、路由动效
-  ui/theme/cds/ CDS 设计系统 token 与基础组件
-ios/                                 iOS 客户端（SwiftUI）
-  project.yml   XcodeGen 工程定义
-  TorchCat/     App / Theme / Models / Data / BLE / ViewModels / UI / Resources
-  TorchCatTests/  XCTest 固定样例
-```
-
-## 构建
+## 本地构建
 
 ### Android
 
@@ -88,42 +73,28 @@ APK 输出：`app/build/outputs/apk/release/app-release.apk`（release 默认用
 
 ### iOS
 
-要求：macOS + Xcode 16（iOS 17 SDK）、XcodeGen（`brew install xcodegen`）。
-
-**当前进度（2026-12-25）**
-
-- 源码已完成：`ios/` 下为 SwiftUI 原生实现，包含 5 个 tab、正方教务登录/课表/成绩缓存/登录失效自动续登、电费 WKWebView/自动续登、四六级、CoreBluetooth 蓝牙水控、往期课表按学期保存与学年/学期选择；教务与电费凭据用 iOS Keychain 分域保存。
-- 构建验证：GitHub Actions macOS runner 上模拟器/真机 Release 构建通过（本轮 runner 无可用模拟器 runtime，未执行 XCTest；早期版本曾通过 25 条 XCTest）。
-- 产物：提供未签名 IPA：`dist/TorchCat-v0.6.0-unsigned.ipa`（Bundle `com.zstp.campus`，版本 0.6.0，最低 iOS 17.0）。未上 TestFlight / App Store；安装到 iPhone 需用爱思助手 / Sideloadly 等工具自行用 Apple ID 签名（免费 Apple ID 7 天有效，到期重签）。
+要求：macOS、Xcode 16（iOS 17 SDK）、XcodeGen（`brew install xcodegen`）。
 
 ```bash
 cd ios
 xcodegen generate
-open TorchCat.xcodeproj        # 在 Xcode 里选择真机并配置签名运行
-# 或命令行模拟器构建 + 单测：
 xcodebuild -project TorchCat.xcodeproj -scheme TorchCat \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=latest' \
   CODE_SIGNING_ALLOWED=NO test
 ```
 
+也可直接 `open TorchCat.xcodeproj`，在 Xcode 中选择真机并配置签名运行。
+
 ## 数据与权限
 
-- 仅查询本人账号数据；教务与电费统一认证的账号密码经 Android Keystore 加密后仅保存在本机，用于登录失效时自动重新登录（打开 App / 切回前台会探活，60 秒防抖），不上传服务器；也可在「我的」里关闭自动登录，关闭即清除密文。不提供充值、支付、选课或修改数据功能。
-- 电费查询通过系统 WebView 完成学校统一认证；蓝牙水控需要「附近设备」权限（Android 12+）或位置权限（Android 11 及以下），iOS 需要蓝牙权限；两端均需开启蓝牙。
-- 所有数据只保存在本机，不上传服务器。
+- 教务与电费账号密码分别经 Android Keystore（AES/GCM）或 iOS Keychain 加密后仅保存在本机，用于会话过期时自动登录，不会上传；可在「我的」关闭自动登录，关闭即清除对应密文。启动探活防抖：教务 60 秒、电费 5 分钟。
+- 仅查询本人账号数据；电费查询由系统 WebView 完成统一认证登录，只读，不提供充值、支付、选课或修改数据。蓝牙水控需要「附近设备」权限（Android 12+）或位置权限（Android 11 及以下），iOS 需要蓝牙权限。
 - 蓝牙水控直接控制宿舍水控器开关并计费：用完请点「结束用水」，离开页面不会自动停水。
 
 ## 免责声明
 
 学生自制的非官方项目，与中山火炬职业技术学院官方无关。使用本软件产生的一切后果由使用者自行承担。
 
-## 第三方与致谢
-
-- waterctl（MIT）：蓝牙水控协议移植自 celesWuff/waterctl。
-- design-system-layouts-skill（MIT，wszbdy）：液态玻璃底部导航栏光学效果参考。
-
-详见 `THIRD_PARTY_NOTICES.md`。
-
 ## 许可
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [MIT License](LICENSE) 开源；第三方组件与致谢见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import UserNotifications
+import WebKit
 
 enum PowerNotifier {
     static func requestAuthorization() {
@@ -35,13 +36,17 @@ struct PowerSuccess {
     let summary: PowerHistorySummary
 }
 
-/// Holds dorm electricity reading, history, low-balance alert and silent SSO session renewal.
+/// Holds dorm electricity reading, history, low-balance alert and one-channel
+/// "open app -> refresh balance" flow (5 minute debounce, silent on background failures).
 @MainActor
 final class PowerViewModel: ObservableObject {
     private let store = PowerStore()
     private let vault = CredentialVault()
-    private let sessionGate = SessionCheckGate(intervalMs: 60_000)
-    private var sessionChecking = false
+    private let refreshGate = SessionCheckGate(intervalMs: 300_000)
+    private var refreshRunning = false
+
+    /// Bound by RootView so invalidating JW credentials also refreshes the JW screen state.
+    var onJwCredentialInvalidated: (() -> Void)?
 
     @Published var state: PowerUiState = .empty
     @Published var webVisible = false
@@ -50,11 +55,12 @@ final class PowerViewModel: ObservableObject {
     @Published var hasPowerCredentials: Bool
     @Published var savedPowerUsername: String?
     @Published var manualVerificationNeeded = false
+    @Published var refreshing = false
 
     init() {
         autoLoginEnabled = store.autoLoginEnabled
         reuseJwCredentials = store.reuseJwCredentials
-        hasPowerCredentials = vault.load(domain: .power) != nil
+        hasPowerCredentials = vault.username(domain: .power) != nil
         savedPowerUsername = vault.username(domain: .power)
         if let cached = store.load() {
             state = .success(
@@ -77,7 +83,8 @@ final class PowerViewModel: ObservableObject {
         webVisible = false
     }
 
-    func onReading(_ reading: PowerReading) {
+    /// Saves a reading. Background readings must never close or disturb the visible manual WebView.
+    func onReading(_ reading: PowerReading, fromBackground: Bool = false) {
         let now = Date().timeIntervalSince1970
         let today = todayEpochDay()
         let previous = store.load()
@@ -94,13 +101,16 @@ final class PowerViewModel: ObservableObject {
                 summary: summarizePowerHistory(history, currentKwh: reading.kwh)
             )
         )
-        webVisible = false
+        manualVerificationNeeded = false
+        store.lastSessionCheckAt = now * 1000
+        if !fromBackground { webVisible = false }
         if isLowBalance(reading.kwh) && store.lastLowNotifiedDay != today {
             store.lastLowNotifiedDay = today
             PowerNotifier.notifyLow(kwh: reading.kwh)
         }
     }
 
+    /// Only used by the visible WebView; background failures silently keep the cached reading.
     func onWebError(_ message: String) {
         webVisible = false
         state = .error(message)
@@ -142,42 +152,66 @@ final class PowerViewModel: ObservableObject {
         return vault.load(domain: .power)
     }
 
-    /// scenePhase-active probe with 60s debounce; silently refreshes ecardhall cookies.
-    func checkSessionOnStart() {
+    /// scenePhase-active entry point: one headless WebView refreshes the balance when due (5 min).
+    /// Skips without creating a WebView when auto-login is off, or when there is neither a campus
+    /// cookie nor a saved credential. A real attempt always records lastSessionCheckAt.
+    func refreshOnStart() {
         let now = Date().timeIntervalSince1970 * 1000
-        guard sessionGate.shouldCheck(nowMs: now, lastCompletedAt: store.lastSessionCheckAt, inProgress: sessionChecking) else {
+        guard refreshGate.shouldCheck(nowMs: now, lastCompletedAt: store.lastSessionCheckAt, inProgress: refreshRunning) else {
             return
         }
-        guard autoLoginEnabled, let creds = effectiveCredentials() else {
-            store.lastSessionCheckAt = now
-            return
-        }
-        sessionChecking = true
+        guard autoLoginEnabled else { return }
+        guard !webVisible else { return }
+        let creds = effectiveCredentials()
+        let usedReuse = reuseJwCredentials
+        refreshRunning = true
         Task { [weak self] in
             guard let self else { return }
-            let status = await PowerSessionChecker.check()
-            if case .invalid = status {
-                let result = await PowerSilentLoginRunner.run(username: creds.username, password: creds.password)
-                switch result {
-                case .success:
-                    self.manualVerificationNeeded = false
-                case .needManualVerification:
-                    self.manualVerificationNeeded = true
-                case .badCredential:
-                    self.vault.clear(domain: .power)
-                    self.hasPowerCredentials = false
-                    self.savedPowerUsername = nil
-                    self.store.autoLoginEnabled = false
-                    self.autoLoginEnabled = false
-                    self.manualVerificationNeeded = false
-                case .error:
-                    break
-                }
-            } else if case .valid = status {
-                self.manualVerificationNeeded = false
+            var canRefresh = creds != nil
+            if !canRefresh {
+                canRefresh = await PowerAutoRefreshRunner.hasCampusCookie()
             }
-            self.sessionChecking = false
+            if !canRefresh {
+                self.refreshRunning = false
+                return
+            }
+            self.refreshing = true
+            let result = await PowerAutoRefreshRunner.run(credentials: creds) { reading in
+                self.onReading(reading, fromBackground: true)
+            }
+            switch result {
+            case .success:
+                self.manualVerificationNeeded = false
+            case .needManualVerification:
+                self.manualVerificationNeeded = true
+            case .badCredential:
+                self.applyBadCredential(usedReuseJw: usedReuse)
+            case .error:
+                break
+            }
+            self.refreshRunning = false
+            self.refreshing = false
             self.store.lastSessionCheckAt = Date().timeIntervalSince1970 * 1000
         }
+    }
+
+    private func applyBadCredential(usedReuseJw: Bool) {
+        manualVerificationNeeded = false
+        let effect = PowerCredentialPolicy.onBadCredential(reuseJwCredentials: usedReuseJw)
+        vault.clear(domain: effect.domainToClear)
+        if effect.clearPowerCredentialState {
+            hasPowerCredentials = false
+            savedPowerUsername = nil
+        }
+        if effect.disableJwAutoLogin {
+            JwStore().autoLoginEnabled = false
+            onJwCredentialInvalidated?()
+        }
+        if effect.clearReuseJw {
+            store.reuseJwCredentials = false
+            reuseJwCredentials = false
+        }
+        store.autoLoginEnabled = false
+        autoLoginEnabled = false
     }
 }

@@ -67,8 +67,9 @@ final class JwRepository {
         vault.load(domain: .jw)
     }
 
+    /// Keychain username read only: avoids loading the password on cold start.
     func hasStoredCredentials() -> Bool {
-        vault.load(domain: .jw) != nil
+        vault.username(domain: .jw) != nil
     }
 
     func clearCredentials() {

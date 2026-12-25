@@ -168,3 +168,32 @@ final class PowerStore {
         set { defaults.set(newValue, forKey: "power.last_low_day") }
     }
 }
+
+/// What a bad-credential result from the power auto-refresh must invalidate.
+/// The failing password always lives in the domain that supplied it: reusing JW credentials must
+/// never wipe the independent POWER credential, and vice versa.
+struct PowerBadCredentialEffect: Equatable {
+    let domainToClear: CredentialDomain
+    let disableJwAutoLogin: Bool
+    let clearPowerCredentialState: Bool
+    let clearReuseJw: Bool
+}
+
+enum PowerCredentialPolicy {
+    static func onBadCredential(reuseJwCredentials: Bool) -> PowerBadCredentialEffect {
+        if reuseJwCredentials {
+            return PowerBadCredentialEffect(
+                domainToClear: .jw,
+                disableJwAutoLogin: true,
+                clearPowerCredentialState: false,
+                clearReuseJw: true
+            )
+        }
+        return PowerBadCredentialEffect(
+            domainToClear: .power,
+            disableJwAutoLogin: false,
+            clearPowerCredentialState: true,
+            clearReuseJw: false
+        )
+    }
+}

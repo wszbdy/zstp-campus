@@ -145,12 +145,13 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 jwVM.checkSessionOnStart()
-                powerVM.checkSessionOnStart()
+                powerVM.refreshOnStart()
             }
         }
-        .task {
-            jwVM.checkSessionOnStart()
-            powerVM.checkSessionOnStart()
+        .onAppear {
+            powerVM.onJwCredentialInvalidated = { [jwVM] in
+                jwVM.markCredentialInvalidated()
+            }
         }
         .fullScreenCover(isPresented: $powerVM.webVisible) {
             PowerWebView(vm: powerVM)

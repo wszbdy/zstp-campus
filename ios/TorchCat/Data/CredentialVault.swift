@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-enum CredentialDomain: String {
+enum CredentialDomain: String, Equatable {
     case jw
     case power
 }

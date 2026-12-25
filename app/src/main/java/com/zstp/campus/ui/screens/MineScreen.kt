@@ -13,13 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,17 +31,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.zstp.campus.ui.common.AppIcons
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.jw.JwViewModel
 import com.zstp.campus.ui.power.PowerViewModel
 import com.zstp.campus.ui.theme.cds.CdsCard
 import com.zstp.campus.ui.theme.cds.CdsLayout
-import com.zstp.campus.ui.theme.cds.CdsPill
 import com.zstp.campus.ui.theme.cds.CdsSpace
 import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
+
+private enum class PowerLoginMode { Off, ReuseJw, Independent }
 
 @Composable
 fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
@@ -56,6 +55,7 @@ fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
         }.getOrNull().orEmpty()
     }
     var dialog by remember { mutableStateOf<String?>(null) }
+    var showPowerLoginDialog by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -82,7 +82,7 @@ fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Person,
+                        imageVector = AppIcons.Person,
                         contentDescription = null,
                         tint = if (vm.loggedIn) c.brand else c.muted,
                         modifier = Modifier.size(26.dp),
@@ -91,21 +91,32 @@ fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
                 Spacer(Modifier.size(CdsSpace.md))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (vm.loggedIn) "已登录教务" else "未登录",
+                        text = when {
+                            vm.loggedIn && vm.account.isNotBlank() -> vm.account
+                            vm.loggedIn -> "已登录教务"
+                            else -> "未登录"
+                        },
                         color = c.ink,
                         fontSize = CdsType.titleLg,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (vm.loggedIn && vm.account.isNotBlank()) "学号 ${vm.account}" else "登录教务后可导入课表、查成绩",
+                        text = if (vm.loggedIn) "教务在线" else "登录后可导入课表、查成绩",
                         color = c.inkSecondary,
                         fontSize = CdsType.bodySm,
                     )
                 }
-                CdsPill(
-                    text = if (vm.loggedIn) "教务在线" else "未登录",
-                    color = if (vm.loggedIn) c.success else c.muted,
+                Text(
+                    text = if (vm.loggedIn) "退出" else "登录",
+                    color = c.brand,
+                    fontSize = CdsType.bodySm,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .cdsTap(onTap = {
+                            if (vm.loggedIn) dialog = "logout" else vm.openLogin()
+                        })
+                        .padding(horizontal = CdsSpace.sm, vertical = CdsSpace.xs),
                 )
             }
         }
@@ -129,18 +140,14 @@ fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
                 title = "电费自动登录",
                 subtitle = when {
                     !powerVm.autoLoginEnabled -> "已关闭 · 关闭会清除已保存的电费密码"
-                    powerVm.reuseJwCredentials -> "复用教务账号密码，会话过期时自动登录统一认证"
-                    powerVm.hasPowerCredentials -> "已保存账号 ${powerVm.savedPowerUsername.orEmpty()}，会话过期时自动登录"
-                    else -> "未设置统一认证账号 · 可在「生活」页设置"
+                    powerVm.reuseJwCredentials -> "复用教务账号密码 · 点击切换登录方式"
+                    powerVm.hasPowerCredentials ->
+                        "独立账号 ${powerVm.savedPowerUsername.orEmpty()} · 点击切换登录方式"
+                    else -> "未设置 · 点击选择登录方式"
                 },
                 checked = powerVm.autoLoginEnabled,
                 onCheckedChange = { powerVm.updateAutoLoginEnabled(it) },
-            )
-            AutoLoginRow(
-                title = "电费复用教务账号密码",
-                subtitle = "电费自动登录直接使用教务学号和密码",
-                checked = powerVm.reuseJwCredentials,
-                onCheckedChange = { powerVm.updateReuseJwCredentials(it) },
+                onClick = { showPowerLoginDialog = true },
             )
         }
 
@@ -150,31 +157,19 @@ fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
             padding = androidx.compose.foundation.layout.PaddingValues(vertical = CdsSpace.xs),
         ) {
             MineRow(
-                icon = Icons.Outlined.Lock,
-                title = "账号与会话",
-                subtitle = if (vm.loggedIn) "已登录${if (vm.account.isNotBlank()) " · ${vm.account}" else ""} · 点击退出" else "未登录 · 点击登录教务",
-                onClick = { if (vm.loggedIn) dialog = "logout" else vm.openLogin() },
-            )
-            MineRow(
-                icon = Icons.Outlined.Info,
+                icon = AppIcons.Info,
                 title = "关于",
-                subtitle = if (version.isBlank()) "TorchCat" else "TorchCat v$version",
+                subtitle = "TorchCat",
+                trailing = if (version.isBlank()) null else "v$version",
                 onClick = { dialog = "about" },
             )
             MineRow(
-                icon = Icons.Outlined.Info,
+                icon = AppIcons.Info,
                 title = "免责声明",
                 subtitle = "学生自制，与学校官方无关",
                 onClick = { dialog = "disclaimer" },
             )
         }
-        Spacer(Modifier.height(CdsSpace.xl))
-        Text(
-            text = "数据只保存在本机，不接入广告或第三方统计；电费查询只读，不执行充值；蓝牙水控用完请及时结束用水。",
-            color = c.muted,
-            fontSize = CdsType.bodySm,
-            modifier = Modifier.padding(horizontal = CdsSpace.xs),
-        )
         Spacer(Modifier.height(CdsSpace.xxl))
     }
 
@@ -227,6 +222,114 @@ fun MineScreen(vm: JwViewModel, powerVm: PowerViewModel) {
             },
         )
     }
+
+    if (showPowerLoginDialog) {
+        PowerLoginDialog(powerVm) { showPowerLoginDialog = false }
+    }
+}
+
+@Composable
+private fun PowerLoginDialog(vm: PowerViewModel, onDismiss: () -> Unit) {
+    val c = cdsColors
+    val saved = remember { vm.loadPowerCredentials() }
+    var mode by remember {
+        mutableStateOf(
+            when {
+                !vm.autoLoginEnabled -> PowerLoginMode.Off
+                vm.reuseJwCredentials -> PowerLoginMode.ReuseJw
+                else -> PowerLoginMode.Independent
+            }
+        )
+    }
+    var username by remember { mutableStateOf(saved?.first.orEmpty()) }
+    var password by remember { mutableStateOf(saved?.second.orEmpty()) }
+    val canSave = mode != PowerLoginMode.Independent || (username.isNotBlank() && password.isNotBlank())
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("电费自动登录") },
+        text = {
+            Column {
+                ModeRow(
+                    title = "关闭",
+                    subtitle = "停止自动刷新电量，并清除已保存的电费密码",
+                    selected = mode == PowerLoginMode.Off,
+                    onSelect = { mode = PowerLoginMode.Off },
+                )
+                ModeRow(
+                    title = "复用教务账号",
+                    subtitle = "使用教务自动登录保存的学号和密码",
+                    selected = mode == PowerLoginMode.ReuseJw,
+                    onSelect = { mode = PowerLoginMode.ReuseJw },
+                )
+                ModeRow(
+                    title = "独立账号",
+                    subtitle = "单独保存统一认证学号和密码",
+                    selected = mode == PowerLoginMode.Independent,
+                    onSelect = { mode = PowerLoginMode.Independent },
+                )
+                if (mode == PowerLoginMode.Independent) {
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("统一认证账号") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSave,
+                onClick = {
+                    when (mode) {
+                        PowerLoginMode.Off -> vm.updateAutoLoginEnabled(false)
+                        PowerLoginMode.ReuseJw -> {
+                            vm.updateReuseJwCredentials(true)
+                            vm.updateAutoLoginEnabled(true)
+                        }
+                        PowerLoginMode.Independent -> {
+                            vm.updateReuseJwCredentials(false)
+                            vm.savePowerCredentials(username, password)
+                        }
+                    }
+                    onDismiss()
+                },
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun ModeRow(title: String, subtitle: String, selected: Boolean, onSelect: () -> Unit) {
+    val c = cdsColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cdsTap(onTap = onSelect)
+            .padding(vertical = CdsSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = c.ink, fontSize = CdsType.body, fontWeight = FontWeight.Medium)
+            Text(text = subtitle, color = c.muted, fontSize = CdsType.caption)
+        }
+    }
 }
 
 @Composable
@@ -235,11 +338,13 @@ private fun AutoLoginRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
     val c = cdsColors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.cdsTap(onTap = onClick) else Modifier)
             .padding(horizontal = CdsLayout.cardPadding, vertical = CdsSpace.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -253,7 +358,13 @@ private fun AutoLoginRow(
 }
 
 @Composable
-private fun MineRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun MineRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailing: String? = null,
+    onClick: () -> Unit,
+) {
     val c = cdsColors
     Row(
         modifier = Modifier
@@ -268,8 +379,12 @@ private fun MineRow(icon: ImageVector, title: String, subtitle: String, onClick:
             Text(text = title, color = c.ink, fontSize = CdsType.body, fontWeight = FontWeight.Medium)
             Text(text = subtitle, color = c.muted, fontSize = CdsType.caption)
         }
+        if (trailing != null) {
+            Text(text = trailing, color = c.muted, fontSize = CdsType.caption)
+            Spacer(Modifier.size(CdsSpace.xs))
+        }
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = AppIcons.ChevronRight,
             contentDescription = null,
             tint = c.muted,
             modifier = Modifier.size(18.dp),

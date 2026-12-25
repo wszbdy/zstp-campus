@@ -1,13 +1,12 @@
 package com.zstp.campus.data.jw
 
+import com.zstp.campus.data.network.HttpClientProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.FormBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 sealed interface LoginOutcome {
     data object Success : LoginOutcome
@@ -29,13 +28,7 @@ sealed interface SessionCheckResult {
 
 /** HTTP client for the school's Zhengfang jwglxt (http://119.145.248.32:84/jwglxt). */
 class JwClient(private val cookieJar: CookieJar) {
-    private val client = OkHttpClient.Builder()
-        .cookieJar(cookieJar)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .callTimeout(40, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val client = HttpClientProvider.forJw(cookieJar)
 
     private fun request(url: String, referer: String? = null): Request.Builder {
         val b = Request.Builder()
