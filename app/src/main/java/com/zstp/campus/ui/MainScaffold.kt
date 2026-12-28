@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import com.zstp.campus.ui.screens.MineScreen
 import com.zstp.campus.ui.screens.ScheduleScreen
 import com.zstp.campus.ui.screens.StudyScreen
 import com.zstp.campus.ui.screens.TodayScreen
+import com.zstp.campus.MainActivity
 import com.zstp.campus.ui.theme.cds.CdsMotion
 import com.zstp.campus.ui.theme.cds.cdsColors
 
@@ -51,7 +53,10 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
 private val mainTabs = MainTab.entries.map { CdsTabItem(it.label, it.icon) }
 
 @Composable
-fun MainScaffold() {
+fun MainScaffold(
+    openTab: String? = null,
+    onOpenTabHandled: () -> Unit = {},
+) {
     val c = cdsColors
     val app = LocalContext.current.applicationContext as Application
     val vm: JwViewModel = viewModel(
@@ -73,6 +78,11 @@ fun MainScaffold() {
         },
     )
     var tab by remember { mutableStateOf(MainTab.Today) }
+
+    LaunchedEffect(openTab) {
+        if (openTab == MainActivity.TAB_TODAY) tab = MainTab.Today
+        if (openTab != null) onOpenTabHandled()
+    }
 
     // Session probes run on ON_START only (cold start + returning from background); each VM gates itself.
     val lifecycleOwner = LocalLifecycleOwner.current

@@ -72,6 +72,20 @@ fun courseTimeState(slot: CourseSlot, now: LocalTime, times: Map<Int, PeriodTime
     }
 }
 
+/** First course in [slots] that is ongoing at [now]; used by TodayScreen and the widgets. */
+fun ongoingCourse(
+    slots: List<CourseSlot>,
+    now: LocalTime,
+    times: Map<Int, PeriodTime> = periodTimes,
+): CourseSlot? = slots.firstOrNull { courseTimeState(it, now, times) == CourseTimeState.ONGOING }
+
+/** First course in [slots] that has not started at [now]; used by TodayScreen and the widgets. */
+fun upcomingCourse(
+    slots: List<CourseSlot>,
+    now: LocalTime,
+    times: Map<Int, PeriodTime> = periodTimes,
+): CourseSlot? = slots.firstOrNull { courseTimeState(it, now, times) == CourseTimeState.UPCOMING }
+
 /** 0f..1f progress through an ongoing course; null if not ongoing or time unknown. */
 fun courseProgress(slot: CourseSlot, now: LocalTime, times: Map<Int, PeriodTime> = periodTimes): Float? {
     val (start, end) = courseTimeRange(slot, times) ?: return null

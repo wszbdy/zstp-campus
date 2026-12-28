@@ -109,6 +109,7 @@ final class JwRepository {
 
     func deleteSchedule(term: JwTerm) {
         store.deleteSchedule(term: term)
+        WidgetSync.refreshFromCurrentTermCache()
     }
 
     func cachedGrades(term: JwTerm) -> CachedGrades? {
@@ -130,6 +131,7 @@ final class JwRepository {
         let (periodRaw, calendarRaw) = await fetchMetaRaw(term)
         if periodRaw == nil && calendarRaw == nil { return nil }
         store.saveScheduleMeta(term: term, periodRaw: periodRaw, calendarRaw: calendarRaw)
+        WidgetSync.refreshFromCurrentTermCache()
         let times: [Int: PeriodTime]? = periodRaw.flatMap { raw in
             let parsed = parsePeriodTimes(raw)
             return parsed.isEmpty ? nil : parsed
@@ -239,6 +241,7 @@ final class JwRepository {
                 periodRaw: periodRaw,
                 calendarRaw: calendarRaw
             )
+            WidgetSync.refreshFromCurrentTermCache()
             let parsedTimes = periodRaw.map { parsePeriodTimes($0) } ?? [:]
             let times = parsedTimes.isEmpty ? periodTimes : parsedTimes
             var calendar = calendarRaw.map { parseSemesterCalendar($0) }

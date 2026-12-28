@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TorchCat</string>
+    <string name="widget_next_class_label">下一节</string>
+    <string name="widget_next_class_description">显示下一节课的时间、教室和课程名</string>
+    <string name="widget_today_timeline_label">今日时间线</string>
+    <string name="widget_today_timeline_description">显示今天的课程时间线</string>
 </resources>

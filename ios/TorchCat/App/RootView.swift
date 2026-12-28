@@ -146,11 +146,18 @@ struct RootView: View {
             if phase == .active {
                 jwVM.checkSessionOnStart()
                 powerVM.refreshOnStart()
+                WidgetSync.refreshFromCurrentTermCache()
             }
         }
         .onAppear {
             powerVM.onJwCredentialInvalidated = { [jwVM] in
                 jwVM.markCredentialInvalidated()
+            }
+            WidgetSync.refreshFromCurrentTermCache()
+        }
+        .onOpenURL { url in
+            if url.scheme?.lowercased() == "torchcat" {
+                tab = .today
             }
         }
         .fullScreenCover(isPresented: $powerVM.webVisible) {

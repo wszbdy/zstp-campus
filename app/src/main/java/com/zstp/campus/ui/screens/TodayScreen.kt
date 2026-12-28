@@ -35,13 +35,17 @@ import androidx.compose.ui.unit.sp
 import com.zstp.campus.data.jw.CourseSlot
 import com.zstp.campus.data.jw.CourseTimeState
 import com.zstp.campus.data.jw.PeriodTime
+import com.zstp.campus.data.jw.SchedulePlanner
+import com.zstp.campus.data.jw.ScheduleSnapshot
 import com.zstp.campus.data.jw.courseProgress
 import com.zstp.campus.data.jw.courseTimeRange
 import com.zstp.campus.data.jw.courseTimeState
 import com.zstp.campus.data.jw.formatClock
 import com.zstp.campus.data.jw.formatDurationMinutes
 import com.zstp.campus.data.jw.minutesUntil
+import com.zstp.campus.data.jw.ongoingCourse
 import com.zstp.campus.data.jw.periodTimes
+import com.zstp.campus.data.jw.upcomingCourse
 import com.zstp.campus.ui.common.cdsTap
 import com.zstp.campus.ui.jw.JwPrimaryPill
 import com.zstp.campus.ui.jw.JwViewModel
@@ -55,19 +59,18 @@ import com.zstp.campus.ui.theme.cds.CdsType
 import com.zstp.campus.ui.theme.cds.cdsColors
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlin.math.roundToInt
 
 @Composable
 fun TodayScreen(vm: JwViewModel) {
     val c = cdsColors
-    val today = remember { LocalDate.now() }
+    var today by remember { mutableStateOf(LocalDate.now()) }
     val state = vm.todayScheduleState
     val todaySlots = remember(state, vm.todayWeek, today) {
         if (state is ScheduleUiState.Success) {
-            state.slots
-                .filter { it.weekday == today.dayOfWeek.value && (it.weeks.isEmpty() || vm.todayWeek in it.weeks) }
-                .sortedBy { it.startPeriod }
+            SchedulePlanner.slotsForDay(state.slots, today.dayOfWeek.value, vm.todayWeek)
         } else {
             emptyList()
         }
@@ -78,14 +81,33 @@ fun TodayScreen(vm: JwViewModel) {
     LaunchedEffect(Unit) {
         while (true) {
             now = LocalTime.now()
+            val latestDate = LocalDate.now()
+            if (latestDate != today) today = latestDate
             delay(20_000L)
+        }
+    }
+
+    val semesterOver = remember(state, today, now) {
+        val success = state as? ScheduleUiState.Success
+        if (success == null) {
+            false
+        } else {
+            SchedulePlanner.isSemesterOver(
+                ScheduleSnapshot(
+                    slots = success.slots,
+                    times = success.periodTimes.ifEmpty { periodTimes },
+                    calendar = success.calendar,
+                    fallbackWeek = vm.todayWeek,
+                ),
+                LocalDateTime.of(today, now),
+            )
         }
     }
 
     val times: Map<Int, PeriodTime> =
         (state as? ScheduleUiState.Success)?.periodTimes?.takeIf { it.isNotEmpty() } ?: periodTimes
-    val current = todaySlots.firstOrNull { courseTimeState(it, now, times) == CourseTimeState.ONGOING }
-    val next = todaySlots.firstOrNull { courseTimeState(it, now, times) == CourseTimeState.UPCOMING }
+    val current = ongoingCourse(todaySlots, now, times)
+    val next = upcomingCourse(todaySlots, now, times)
     val hero = current ?: next
     val timeSpan = todaySlots.mapNotNull { courseTimeRange(it, times) }.let { ranges ->
         if (ranges.isEmpty()) null else ranges.minOf { it.first } to ranges.maxOf { it.second }
@@ -113,7 +135,7 @@ fun TodayScreen(vm: JwViewModel) {
                     fontWeight = FontWeight.Bold,
                 )
             }
-            if (state is ScheduleUiState.Success) {
+            if (state is ScheduleUiState.Success && !semesterOver) {
                 val notCurrent = vm.todayCurrentWeek != null && vm.todayWeek != vm.todayCurrentWeek
                 val label = when {
                     notCurrent -> "非本周 · 第 ${vm.todayWeek} 周"
@@ -137,109 +159,121 @@ fun TodayScreen(vm: JwViewModel) {
 
         when (state) {
             is ScheduleUiState.Success -> {
-                Spacer(Modifier.height(CdsSpace.sm))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "${todaySlots.size} 节课",
-                        color = c.inkSecondary,
-                        fontSize = CdsType.bodySm,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (timeSpan != null) {
+                if (semesterOver) {
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    CdsCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "${formatClock(timeSpan.first)} - ${formatClock(timeSpan.second)}",
+                            text = "本学期所有课程已结束，尽情享受假期吧",
+                            color = c.ink,
+                            fontSize = CdsType.titleLg,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 24.sp,
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${todaySlots.size} 节课",
                             color = c.inkSecondary,
                             fontSize = CdsType.bodySm,
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                }
-                Spacer(Modifier.height(CdsSpace.lg))
-
-                when {
-                    todaySlots.isEmpty() -> {
-                        CdsCard(modifier = Modifier.fillMaxWidth()) {
+                        if (timeSpan != null) {
                             Text(
-                                text = "今天没有课程",
-                                color = c.ink,
-                                fontSize = CdsType.titleLg,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(CdsSpace.xs))
-                            Text(
-                                text = "按课表第 ${vm.todayWeek} 周显示，可在「课表」页左右滑动切换周次。",
-                                color = c.muted,
+                                text = "${formatClock(timeSpan.first)} - ${formatClock(timeSpan.second)}",
+                                color = c.inkSecondary,
                                 fontSize = CdsType.bodySm,
                             )
                         }
                     }
+                    Spacer(Modifier.height(CdsSpace.lg))
 
-                    hero != null -> {
-                        val heroState = if (hero == current) CourseTimeState.ONGOING else CourseTimeState.UPCOMING
-                        HeroCourseCard(hero, heroState, now, times)
+                    when {
+                        todaySlots.isEmpty() -> {
+                            CdsCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "今天没有课程",
+                                    color = c.ink,
+                                    fontSize = CdsType.titleLg,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(CdsSpace.xs))
+                                Text(
+                                    text = "按课表第 ${vm.todayWeek} 周显示，可在「课表」页左右滑动切换周次。",
+                                    color = c.muted,
+                                    fontSize = CdsType.bodySm,
+                                )
+                            }
+                        }
+
+                        hero != null -> {
+                            val heroState = if (hero == current) CourseTimeState.ONGOING else CourseTimeState.UPCOMING
+                            HeroCourseCard(hero, heroState, now, times)
+                        }
+
+                        else -> {
+                            CdsCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "今日课程已结束",
+                                    color = c.ink,
+                                    fontSize = CdsType.titleLg,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(CdsSpace.xs))
+                                Text(
+                                    text = "今天 ${todaySlots.size} 节课都上完了，早点休息。",
+                                    color = c.muted,
+                                    fontSize = CdsType.bodySm,
+                                )
+                            }
+                        }
                     }
 
-                    else -> {
-                        CdsCard(modifier = Modifier.fillMaxWidth()) {
+                    if (todaySlots.isNotEmpty()) {
+                        Spacer(Modifier.height(CdsSpace.xl))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(1.dp)
+                                    .background(c.hairline),
+                            )
                             Text(
-                                text = "今日课程已结束",
+                                text = "现在",
                                 color = c.ink,
-                                fontSize = CdsType.titleLg,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(CdsSpace.xs))
-                            Text(
-                                text = "今天 ${todaySlots.size} 节课都上完了，早点休息。",
-                                color = c.muted,
                                 fontSize = CdsType.bodySm,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = CdsSpace.md),
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(1.dp)
+                                    .background(c.hairline),
                             )
                         }
-                    }
-                }
-
-                if (todaySlots.isNotEmpty()) {
-                    Spacer(Modifier.height(CdsSpace.xl))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(1.dp)
-                                .background(c.hairline),
-                        )
-                        Text(
-                            text = "现在",
-                            color = c.ink,
-                            fontSize = CdsType.bodySm,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = CdsSpace.md),
-                        )
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(1.dp)
-                                .background(c.hairline),
-                        )
-                    }
-                    Spacer(Modifier.height(CdsSpace.md))
-                    Column(verticalArrangement = Arrangement.spacedBy(CdsSpace.sm)) {
-                        todaySlots.forEach { slot ->
-                            val slotState = courseTimeState(slot, now, times)
-                            TodayCourseRow(
-                                slot = slot,
-                                state = slotState,
-                                isNext = next != null && slot == next && slotState == CourseTimeState.UPCOMING,
-                                times = times,
-                            )
+                        Spacer(Modifier.height(CdsSpace.md))
+                        Column(verticalArrangement = Arrangement.spacedBy(CdsSpace.sm)) {
+                            todaySlots.forEach { slot ->
+                                val slotState = courseTimeState(slot, now, times)
+                                TodayCourseRow(
+                                    slot = slot,
+                                    state = slotState,
+                                    isNext = next != null && slot == next && slotState == CourseTimeState.UPCOMING,
+                                    times = times,
+                                )
+                            }
                         }
                     }
+                    Spacer(Modifier.height(CdsSpace.sm))
+                    Text(
+                        text = "课程状态按当前时间自动判断（每 20 秒刷新）；课表数据来自正方教务本地缓存。",
+                        color = c.muted,
+                        fontSize = CdsType.caption,
+                    )
                 }
-                Spacer(Modifier.height(CdsSpace.sm))
-                Text(
-                    text = "课程状态按当前时间自动判断（每 20 秒刷新）；课表数据来自正方教务本地缓存。",
-                    color = c.muted,
-                    fontSize = CdsType.caption,
-                )
             }
-
             ScheduleUiState.Empty -> ImportCard(
                 title = "尚未导入课表",
                 message = "导入正方教务课表后，这里会按当前时间显示正在上的课、下一节提醒和今日时间线。",

@@ -9,8 +9,8 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.6.1"
-    CURRENT_PROJECT_VERSION: "18"
+    MARKETING_VERSION: "0.6.2"
+    CURRENT_PROJECT_VERSION: "19"
 targets:
   TorchCat:
     type: application
@@ -20,12 +20,17 @@ targets:
       - path: TorchCat
         excludes:
           - "Info.plist"
+          - "TorchCat.entitlements"
+      - path: Shared
+    dependencies:
+      - target: TorchCatWidgets
+        embed: true
     info:
       path: TorchCat/Info.plist
       properties:
         CFBundleDisplayName: TorchCat
-        CFBundleShortVersionString: "0.6.1"
-        CFBundleVersion: "18"
+        CFBundleShortVersionString: "0.6.2"
+        CFBundleVersion: "19"
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations:
@@ -35,6 +40,11 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: com.zstp.campus
+            CFBundleURLSchemes:
+              - torchcat
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zstp.campus
@@ -42,6 +52,36 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: TorchCat/TorchCat.entitlements
+  TorchCatWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: TorchCatWidgets
+        excludes:
+          - "Info.plist"
+          - "TorchCatWidgets.entitlements"
+      - path: Shared
+      - path: TorchCat/Models/JwModels.swift
+      - path: TorchCat/Data/CourseTimes.swift
+      - path: TorchCat/Data/JwParsers.swift
+    info:
+      path: TorchCatWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: TorchCat 小组件
+        CFBundleShortVersionString: "0.6.2"
+        CFBundleVersion: "19"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zstp.campus.widgets
+        PRODUCT_NAME: TorchCatWidgets
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: TorchCatWidgets/TorchCatWidgets.entitlements
+        SKIP_INSTALL: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
   TorchCatTests:
     type: bundle.unit-test
     platform: iOS
@@ -58,6 +98,7 @@ schemes:
     build:
       targets:
         TorchCat: all
+        TorchCatWidgets: all
     test:
       targets:
         - TorchCatTests

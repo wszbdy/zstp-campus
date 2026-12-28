@@ -25,7 +25,7 @@
 
 ## 功能
 
-- **今日课程**：按当前周和今天星期列出课程，标记进行中 / 下一节 / 已结束并显示倒计时。
+- **今日课程**：按当前周和今天星期列出课程，标记进行中 / 下一节 / 已结束并显示倒计时；期末所有课程结束后提示假期。Android / iOS 均支持「下一节」「今日时间线」桌面小组件（只读本机缓存）。
 - **课表**：从正方教务导入整学期课表，左右滑动切周；点击学期副标题可切换学年 / 学期，查看并离线保存往期课表；登录失效时自动重新登录。
 - **学习**：成绩绩点按学期展示并缓存本机；四六级内嵌官方查询页，自动解析并保存成绩。
 - **生活**：宿舍电费打开 App 自动刷新（5 分钟防抖、低于 10 度提醒），下方直接连接宿舍蓝牙水控。
@@ -41,7 +41,7 @@
   adb install -r app-release-vX.Y.Z.apk
   ```
 
-- **iOS**：下载最新的未签名 `TorchCat-vX.Y.Z-unsigned.ipa`（iOS 17+）。未上架 TestFlight / App Store，需用爱思助手 / Sideloadly 等工具以 Apple ID 侧载签名（免费 Apple ID 7 天有效，到期重签）。
+- **iOS**：下载最新的未签名 `TorchCat-vX.Y.Z-unsigned.ipa`（iOS 17+）。内含小组件扩展（App Group 共享课表快照）；未上架 TestFlight / App Store，需用爱思助手 / Sideloadly 等工具以 Apple ID 完整签署 App 与小组件（保留 App Group 权限），免费 Apple ID 7 天有效，到期重签。
 
 ## 数据来源
 
@@ -52,7 +52,7 @@
 ## 技术栈
 
 - **平台**：Android（Kotlin + Jetpack Compose，minSdk 26）/ iOS 17+（SwiftUI 原生）
-- **UI**：Material 3 + Jetpack Compose / SwiftUI，共用 CDS 设计 token 与液态玻璃底部导航
+- **UI**：Material 3 + Jetpack Compose / SwiftUI，共用 CDS 设计 token 与液态玻璃底部导航；Android Glance / iOS WidgetKit 桌面小组件
 - **架构与网络**：MVVM + Repository + 纯函数解析层；OkHttp（Android）/ URLSession（iOS）配合 WebView / WKWebView
 - **蓝牙**：原生 BLE（Android BluetoothLeScanner / BluetoothGatt、iOS CoreBluetooth）
 - **本地存储**：Android Keystore + SharedPreferences / iOS Keychain + UserDefaults（加密凭据、课表、成绩、电费历史）

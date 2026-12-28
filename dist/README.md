@@ -2,6 +2,16 @@
 
 安装包统一发布在 [GitHub Releases](https://github.com/wszbdy/zstp-campus/releases/latest)。自 v0.6.1 起不再向仓库提交 APK / IPA，本目录仅保留版本说明与历史安装包。
 
+## v0.6.2
+
+`app-release-v0.6.2.apk`（Android）与 `TorchCat-v0.6.2-unsigned.ipa`（iOS，未签名）请从 GitHub Releases 下载。
+
+更新内容：
+
+- 桌面小组件（Android Jetpack Glance / iOS WidgetKit）：2×2「下一节」与「今日时间线」（Android 4×3 可上下滑动；iOS 4×4 最多显示 4 节，多出的显示「还有 N 节」）。支持课前 / 上课中 / 明天第一节 / 下一个有课日 / 当天没课 / 学期结课 / 假期状态与深色模式；Android 到点上/下课与零点自动刷新，iOS 通过 WidgetKit 时间线刷新。
+- 修复：期末周结束后「今日课程」不再重复最后一周课程，改为显示「本学期所有课程已结束，尽情享受假期吧」；Android / iOS 同步修复。
+- iOS 版号同步 0.6.2 (19)，新增 Widget Extension 与 App Group，桌面小组件点击跳转今日课程。
+
 ## v0.6.1
 
 `app-release-v0.6.1.apk`（Android）与 `TorchCat-v0.6.1-unsigned.ipa`（iOS，未签名）请从 GitHub Releases 下载。

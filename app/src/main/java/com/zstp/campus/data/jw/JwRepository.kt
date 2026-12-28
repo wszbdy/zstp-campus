@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.zstp.campus.data.auth.CredentialDomain
 import com.zstp.campus.data.auth.CredentialVault
+import com.zstp.campus.widget.WidgetUpdater
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -104,6 +105,7 @@ class JwRepository(context: Context) {
         val (periodRaw, calendarRaw) = fetchMetaRaw(term)
         if (periodRaw == null && calendarRaw == null) return null
         store.saveScheduleMeta(term, periodRaw, calendarRaw)
+        WidgetUpdater.requestUpdate(appContext)
         val times = periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() }
         val calendar = calendarRaw?.let(::parseSemesterCalendar)
         return ScheduleMeta(times, calendar)
@@ -136,7 +138,10 @@ class JwRepository(context: Context) {
 
     fun savedScheduleTerms(): Set<JwTerm> = store.savedScheduleTerms()
 
-    fun deleteSchedule(term: JwTerm) = store.deleteSchedule(term)
+    fun deleteSchedule(term: JwTerm) {
+        store.deleteSchedule(term)
+        WidgetUpdater.requestUpdate(appContext)
+    }
 
     fun cachedGrades(term: JwTerm): CachedGrades? = store.loadGradesRaw(term)
 
@@ -206,6 +211,7 @@ class JwRepository(context: Context) {
                 // 节次作息 and 校历 are optional metadata: never fail the import because of them.
                 val (periodRaw, calendarRaw) = fetchMetaRaw(term)
                 store.saveScheduleRaw(term, raw.value, System.currentTimeMillis(), periodRaw, calendarRaw)
+                WidgetUpdater.requestUpdate(appContext)
                 val times = periodRaw?.let(::parsePeriodTimes)?.takeIf { it.isNotEmpty() } ?: periodTimes
                 val baseCal = calendarRaw?.let(::parseSemesterCalendar) ?: SemesterCalendar(null, null)
                 val fallbackStart = parseStartDateFromSchedule(raw.value)

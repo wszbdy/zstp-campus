@@ -41,6 +41,17 @@ struct TodayView: View {
         return (first.start, last.end)
     }
 
+    private var semesterOver: Bool {
+        guard case .success(let state) = vm.todayScheduleState else { return false }
+        let snapshot = ScheduleSnapshot(
+            slots: state.slots,
+            times: state.periodTimes.isEmpty ? periodTimes : state.periodTimes,
+            calendar: state.calendar,
+            fallbackWeek: vm.todayWeek
+        )
+        return SchedulePlanner.isSemesterOver(snapshot, now: now)
+    }
+
     private var weekPill: (text: String, color: Color)? {
         guard case .success = vm.todayScheduleState else { return nil }
         let notCurrent = vm.todayCurrentWeek != nil && vm.todayWeek != vm.todayCurrentWeek
@@ -67,7 +78,7 @@ struct TodayView: View {
                             .foregroundStyle(c.ink)
                     }
                     Spacer()
-                    if let pill = weekPill {
+                    if !semesterOver, let pill = weekPill {
                         CdsPill(text: pill.text, color: pill.color)
                         Spacer().frame(width: CdsSpace.sm)
                     }
@@ -130,71 +141,79 @@ struct TodayView: View {
 
     @ViewBuilder
     private var successContent: some View {
-        let slots = todaySlots
-        HStack(alignment: .center) {
-            Text("\(slots.count) 节课")
-                .font(.system(size: CdsType.bodySm))
-                .foregroundStyle(c.inkSecondary)
-            Spacer()
-            if let span = timeSpan {
-                Text("\(formatClock(span.start)) - \(formatClock(span.end))")
+        if semesterOver {
+            CdsCard {
+                Text("本学期所有课程已结束，尽情享受假期吧")
+                    .font(.system(size: CdsType.titleLg, weight: .semibold))
+                    .foregroundStyle(c.ink)
+            }
+        } else {
+            let slots = todaySlots
+            HStack(alignment: .center) {
+                Text("\(slots.count) 节课")
                     .font(.system(size: CdsType.bodySm))
                     .foregroundStyle(c.inkSecondary)
-            }
-        }
-        Spacer().frame(height: CdsSpace.lg)
-
-        if slots.isEmpty {
-            CdsCard {
-                Text("今天没有课程")
-                    .font(.system(size: CdsType.titleLg, weight: .semibold))
-                    .foregroundStyle(c.ink)
-                Spacer().frame(height: CdsSpace.xs)
-                Text("按课表第 \(vm.todayWeek) 周显示，可在「课表」页左右滑动切换周次。")
-                    .font(.system(size: CdsType.bodySm))
-                    .foregroundStyle(c.muted)
-            }
-        } else if let hero = heroSlot {
-            HeroCourseCard(slot: hero.slot, state: hero.state, nowMinutes: nowMinutes, times: times)
-        } else {
-            CdsCard {
-                Text("今日课程已结束")
-                    .font(.system(size: CdsType.titleLg, weight: .semibold))
-                    .foregroundStyle(c.ink)
-                Spacer().frame(height: CdsSpace.xs)
-                Text("今天 \(slots.count) 节课都上完了，早点休息。")
-                    .font(.system(size: CdsType.bodySm))
-                    .foregroundStyle(c.muted)
-            }
-        }
-
-        if !slots.isEmpty {
-            Spacer().frame(height: CdsSpace.xl)
-            HStack(spacing: 0) {
-                Hairline().frame(maxWidth: .infinity)
-                Text("现在")
-                    .font(.system(size: CdsType.bodySm, weight: .semibold))
-                    .foregroundStyle(c.ink)
-                    .padding(.horizontal, CdsSpace.md)
-                Hairline().frame(maxWidth: .infinity)
-            }
-            Spacer().frame(height: CdsSpace.md)
-            let nextSlot = slots.first { courseTimeState($0, nowMinutes: nowMinutes, times: times) == .upcoming }
-            VStack(spacing: CdsSpace.sm) {
-                ForEach(slots) { slot in
-                    let slotState = courseTimeState(slot, nowMinutes: nowMinutes, times: times)
-                    TodayCourseRow(
-                        slot: slot,
-                        state: slotState,
-                        isNext: nextSlot != nil && slot == nextSlot && slotState == .upcoming,
-                        times: times
-                    )
+                Spacer()
+                if let span = timeSpan {
+                    Text("\(formatClock(span.start)) - \(formatClock(span.end))")
+                        .font(.system(size: CdsType.bodySm))
+                        .foregroundStyle(c.inkSecondary)
                 }
             }
-            Spacer().frame(height: CdsSpace.sm)
-            Text("课程状态按当前时间自动判断（每 20 秒刷新）；课表数据来自正方教务本地缓存。")
-                .font(.system(size: CdsType.caption))
-                .foregroundStyle(c.muted)
+            Spacer().frame(height: CdsSpace.lg)
+
+            if slots.isEmpty {
+                CdsCard {
+                    Text("今天没有课程")
+                        .font(.system(size: CdsType.titleLg, weight: .semibold))
+                        .foregroundStyle(c.ink)
+                    Spacer().frame(height: CdsSpace.xs)
+                    Text("按课表第 \(vm.todayWeek) 周显示，可在「课表」页左右滑动切换周次。")
+                        .font(.system(size: CdsType.bodySm))
+                        .foregroundStyle(c.muted)
+                }
+            } else if let hero = heroSlot {
+                HeroCourseCard(slot: hero.slot, state: hero.state, nowMinutes: nowMinutes, times: times)
+            } else {
+                CdsCard {
+                    Text("今日课程已结束")
+                        .font(.system(size: CdsType.titleLg, weight: .semibold))
+                        .foregroundStyle(c.ink)
+                    Spacer().frame(height: CdsSpace.xs)
+                    Text("今天 \(slots.count) 节课都上完了，早点休息。")
+                        .font(.system(size: CdsType.bodySm))
+                        .foregroundStyle(c.muted)
+                }
+            }
+
+            if !slots.isEmpty {
+                Spacer().frame(height: CdsSpace.xl)
+                HStack(spacing: 0) {
+                    Hairline().frame(maxWidth: .infinity)
+                    Text("现在")
+                        .font(.system(size: CdsType.bodySm, weight: .semibold))
+                        .foregroundStyle(c.ink)
+                        .padding(.horizontal, CdsSpace.md)
+                    Hairline().frame(maxWidth: .infinity)
+                }
+                Spacer().frame(height: CdsSpace.md)
+                let nextSlot = slots.first { courseTimeState($0, nowMinutes: nowMinutes, times: times) == .upcoming }
+                VStack(spacing: CdsSpace.sm) {
+                    ForEach(slots) { slot in
+                        let slotState = courseTimeState(slot, nowMinutes: nowMinutes, times: times)
+                        TodayCourseRow(
+                            slot: slot,
+                            state: slotState,
+                            isNext: nextSlot != nil && slot == nextSlot && slotState == .upcoming,
+                            times: times
+                        )
+                    }
+                }
+                Spacer().frame(height: CdsSpace.sm)
+                Text("课程状态按当前时间自动判断（每 20 秒刷新）；课表数据来自正方教务本地缓存。")
+                    .font(.system(size: CdsType.caption))
+                    .foregroundStyle(c.muted)
+            }
         }
     }
 }
